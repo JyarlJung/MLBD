@@ -6,6 +6,8 @@
 
 **[Baker 열기](https://jyarljung.github.io/MLBD/)** (설치 없이 브라우저에서 바로 됩니다)
 
+https://github.com/user-attachments/assets/b58046bf-5c6c-4484-b267-bcf980a3738f
+
 모델은 96개(양쪽 각 48개) 기저의 축소공간에서 계산됩니다. FEM 시뮬레이션으로 학습했습니다. 굽기는 몇 초면 끝나고 학습이 필요 없습니다. 메시, 본 세 개, 위치 맞춤만 있으면 됩니다.
 
 ## 사용법
