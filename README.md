@@ -4,11 +4,13 @@
 
 한국어 · [English](README.en.md) · [日本語](README.ja.md)
 
+**[Baker 열기](https://jyarljung.github.io/MLBD/)** (설치 없이 브라우저에서 바로 됩니다)
+
 모델은 96개(양쪽 각 48개) 기저의 축소공간에서 계산됩니다. FEM 시뮬레이션으로 학습했습니다. 굽기는 몇 초면 끝나고 학습이 필요 없습니다. 메시, 본 세 개, 위치 맞춤만 있으면 됩니다.
 
 ## 사용법
 
-페이지를 열거나, 이 폴더를 직접 서버로 띄워(`python -m http.server`) 브라우저로 엽니다.
+[Baker 페이지](https://jyarljung.github.io/MLBD/)를 열거나, 이 폴더를 직접 서버로 띄워(`python -m http.server`) 브라우저로 엽니다.
 
 오른쪽 패널에서 다섯 페이지를 차례로 넘깁니다.
 

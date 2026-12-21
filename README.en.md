@@ -4,11 +4,13 @@ A small neural model of breast soft tissue for real-time characters, and a baker
 
 [한국어](README.md) · English · [日本語](README.ja.md)
 
+**[Open the baker](https://jyarljung.github.io/MLBD/)** (runs in the browser, nothing to install)
+
 The model is computed in a reduced space of 96 basis vectors (48 per breast). It was trained on FEM simulations. A bake takes seconds and needs no training: only the mesh, three bones and a placement.
 
 ## Use it
 
-Open the page, or serve this folder yourself (`python -m http.server`) and open it in a browser.
+Open the [baker page](https://jyarljung.github.io/MLBD/), or serve this folder yourself (`python -m http.server`) and open it in a browser.
 
 The panel goes through five pages.
 
