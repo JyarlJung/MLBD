@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+title: "MLBD: ML Breast Dynamics"
+message: "If you use this model or code, please cite it as below."
+type: software
+authors:
+  - alias: "JyarlJung"
+version: "0.1"
+date-released: 2026-12-22
+license: Apache-2.0

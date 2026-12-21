@@ -1,0 +1,6 @@
+MLBD: ML Breast Dynamics
+Copyright 2026 JyarlJung
+
+The code is licensed under the Apache License, Version 2.0 (LICENSE).
+The files in weights/ and models/ are not covered by it: CC BY-NC 4.0 (weights/LICENSE, models/LICENSE).
+vendor/three is three.js, MIT License (vendor/three/LICENSE).
