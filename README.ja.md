@@ -72,9 +72,10 @@ FEMソルバーと学習コードは、今回の公開には含まれていま�
 
 コードはオープンソースですが、ウェイトとトルソのメッシュは非商用に限って公開しています。この2つは同じではありません。
 
-## 関連研究
+## 関連研究と参考文献
 
 - D. Holden, B. C. Duong, S. Datta, D. Nowrouzezahrai. *Subspace Neural Physics: Fast Data-Driven Interactive Simulation.* SCA 2019. 縮約空間の線形ステップにニューラルネットワークの補正を加える構造は、この研究に倣っています。
 - M. Zheng, Y. Zhou, D. Ceylan, J. Barbič. *A Deep Emulator for Secondary Motion of 3D Characters.* CVPR 2021.
 - I. Santesteban, E. Garces, M. A. Otaduy, D. Casas. *SoftSMPL: Data-driven Modeling of Nonlinear Soft-tissue Dynamics for Parametric Humans.* Eurographics 2020.
 - [@Ubaste_the_cat](https://x.com/Ubaste_the_cat)氏のTITS(Temporally Informed Tissue Simulation)は同じ問題を扱っており、この公開より前の2026年12月に公開されました。MLBDは独立に開発したものです。
+- 김락희. [*김락희의 인체 드로잉*](https://product.kyobobook.co.kr/detail/S000000562181)(人体ドローイングの本、韓国語)。성안당、2019年。ISBN 978-89-315-8850-7。

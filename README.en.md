@@ -72,9 +72,10 @@ The FEM solver and the training code are not part of this release.
 
 The code is open source. The weights and the torso meshes are open for non-commercial use only, which is not the same thing.
 
-## Related work
+## Related work and references
 
 - D. Holden, B. C. Duong, S. Datta, D. Nowrouzezahrai. *Subspace Neural Physics: Fast Data-Driven Interactive Simulation.* SCA 2019. The linear step plus a network correction in a reduced space follows this work.
 - M. Zheng, Y. Zhou, D. Ceylan, J. Barbič. *A Deep Emulator for Secondary Motion of 3D Characters.* CVPR 2021.
 - I. Santesteban, E. Garces, M. A. Otaduy, D. Casas. *SoftSMPL: Data-driven Modeling of Nonlinear Soft-tissue Dynamics for Parametric Humans.* Eurographics 2020.
 - TITS (Temporally Informed Tissue Simulation) by [@Ubaste_the_cat](https://x.com/Ubaste_the_cat), shown publicly in December 2026 before this release, addresses the same problem. MLBD was developed independently.
+- 김락희. [*김락희의 인체 드로잉*](https://product.kyobobook.co.kr/detail/S000000562181) (a book on drawing the human figure, in Korean). 성안당, 2019. ISBN 978-89-315-8850-7.

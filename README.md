@@ -72,9 +72,10 @@ FEM 풀이와 학습 코드는 이번 공개에 포함하지 않습니다.
 
 코드는 오픈소스이고, 웨이트와 토르소 메시는 비상업 용도로만 공개합니다. 둘은 다릅니다.
 
-## 관련 연구
+## 관련 연구와 참고문헌
 
 - D. Holden, B. C. Duong, S. Datta, D. Nowrouzezahrai. *Subspace Neural Physics: Fast Data-Driven Interactive Simulation.* SCA 2019. 줄인 공간에서 선형 스텝에 신경망 보정을 더하는 구조는 이 연구를 따랐습니다.
 - M. Zheng, Y. Zhou, D. Ceylan, J. Barbič. *A Deep Emulator for Secondary Motion of 3D Characters.* CVPR 2021.
 - I. Santesteban, E. Garces, M. A. Otaduy, D. Casas. *SoftSMPL: Data-driven Modeling of Nonlinear Soft-tissue Dynamics for Parametric Humans.* Eurographics 2020.
 - [@Ubaste_the_cat](https://x.com/Ubaste_the_cat)의 TITS(Temporally Informed Tissue Simulation)는 같은 문제를 다루며, 이 공개보다 먼저 2026년 12월에 공개되었습니다. MLBD는 독립적으로 개발했습니다.
+- 김락희. [*김락희의 인체 드로잉*](https://product.kyobobook.co.kr/detail/S000000562181). 성안당, 2019. ISBN 978-89-315-8850-7.
