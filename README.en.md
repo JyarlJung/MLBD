@@ -1,63 +1,80 @@
 # MLBD: ML Breast Dynamics
 
-A small neural model of breast soft tissue for real-time characters, and a baker that puts it on your own mesh in the browser.
+A small neural model of breast soft tissue for real-time characters, a baker that puts it on your own mesh, and a viewer that plays the result, in the browser.
 
 [한국어](README.md) · English · [日本語](README.ja.md)
 
-**[Open the baker](https://jyarljung.github.io/MLBD/)** (runs in the browser, nothing to install)
+**[Open the Baker and the Viewer](https://jyarljung.github.io/MLBD/)** (runs in the browser, nothing to install)
 
 https://github.com/user-attachments/assets/b58046bf-5c6c-4484-b267-bcf980a3738f
 
-The model is computed in a reduced space of 96 basis vectors (48 per breast). It was trained on FEM simulations. A bake takes seconds and needs no training: only the mesh, three bones and a placement.
+(The video shows v0.1.)
+
+The model is computed in a reduced space of 72 basis vectors (36 per breast). It was trained on FEM simulations. A bake takes seconds and needs no training: only the mesh, three bones and a placement.
 
 ## Use it
 
-Open the [baker page](https://jyarljung.github.io/MLBD/), or serve this folder yourself (`python -m http.server`) and open it in a browser.
+Open the [page](https://jyarljung.github.io/MLBD/), or serve this folder yourself (`python -m http.server`) and open it in a browser. The first page leads to the baker or the viewer.
+
+### Baker
 
 The panel goes through five pages.
 
 1. **Mesh.** The default mesh, a torso (subdivided once, or low poly), or your own skinned `.glb` / `.vrm`. Its bones are drawn over it. It has to stand upright in its rest pose; an A pose or a T pose both work. Draco and meshopt files are not supported.
-2. **Chest bones.** The chest bone and both clavicles. They are found by name; check them. The red dots show the model's shape, already placed on the torso, and the sliders correct it.
-3. **Weights.** MLBD v0.1, or another MLBD model (`.safetensors`).
-4. **Bake.** Shows what moves (blue stays, red follows fully), and exports your character with the shape keys added: `.glb`, or `.vrm` if you opened a `.vrm`.
-5. **Test.** Drag the torso, throw balls at it, drag a plate into it, press it with a hand that follows the pointer.
+2. **Chest bones.** The chest bone and both clavicles. They are found by name; check them. Only the meshes with weight on these bones get shape keys; open the list to choose them yourself. The red dots are the model's tissue, the green surface is the rib cage behind it, orange where it comes out of the mesh; the sliders place them on your mesh. There are flat views from the front and the side, and the placement can be saved to a file.
+3. **Weights.** MLBD v0.2, or another MLBD model of the same format (`.safetensors`). v0.1 files do not open.
+4. **Bake.** Shows what moves (blue stays, red follows fully). Set how far past the breast the motion runs out: up, down and to the sides. Then it bakes and exports your character with the shape keys added: `.glb`, or `.vrm` if you opened a `.vrm`.
+5. **Test.** Drag the torso to shake it. "Open in the Viewer" shows the baked result in a new tab.
+
+### Viewer
+
+It opens a `.glb` or `.vrm` from the baker, and can send a file without a bake there. No character is included: bring your own.
+
+- **Motion.** Plays your own `.vrma` and `.glb` animations, at any speed up to real time. Put them in the `animations/` folder to pick them from a list, or open one file with the button. With nothing to play the character stays in its rest pose. If an animation was made for another character, the bones are paired by their names and the poses carried over; a bone that was not recognized can be chosen on the page. It plays on the spot, without facial expressions.
+- **Shading.** By default the materials of the file (three.js defaults). A shader in the `shaders/` folder can replace them; [shaders/README.md](shaders/README.md) tells how to write one.
+- **Breast motion.** Change the strength of the bra (a lift of 0% takes it off) and tune the delay layer.
+- **Contact.** Drag a plate into the body, or press it with a hand that follows the pointer. You can set how stiff they are. This needs a browser with WebGPU.
 
 Files you open are not uploaded anywhere.
 
 ## How it works
 
-Per breast the baker makes 49 shape keys (morph targets, blend shapes): one mean shape, 24 for the pose and 24 for the jiggle. The networks set their values in every step.
+Per breast the baker makes 36 shape keys (morph targets, blend shapes). With all keys at 0 the mesh is as it was, and that is the shape standing in the normal bra. The network sets their values in every step.
 
-- **Pose keys (quasi-static).** A small network turns the clavicle rotations and the direction of gravity into the values of the 24 keys.
-- **Jiggle keys (dynamic).** Every 1/60 s a linear step `q1 = A q0 + B q-1 + S f` carries inertia and damping. A network with two hidden layers of 384 adds the nonlinear rest. So a network that outputs zero still leaves a moving, stable system.
-- **Contact.** Forces from outside enter the linear step only, and the network never sees them. Pressures at 256 points per breast are solved together with the step, with a response table from FEM for the local dent. That is why nothing has to be retrained for a new collider.
-- **Input filter.** Accelerations beyond what the model was trained on are compressed smoothly.
-- **Baker.** The model lives in a band of tetrahedra under the skin. Each vertex goes through the placement into that space, takes the displacement there and brings it back. How far it follows is decided by the distances to the breast's shape and to the rib cage, not by skin weights.
+- **Dynamics.** Every 1/60 s a linear step `q1 = A q0 + B q-1 + S f` carries inertia and damping. A network with two hidden layers of 384 adds the nonlinear rest. So a network that outputs zero still leaves a moving, stable system. The sag of a pose comes from the same network.
+- **Bra.** A force from outside: a lift, a hold against sagging and a press against flying up. It can be changed or taken off without retraining.
+- **Contact.** Pressures are solved on the GPU at every vertex of the model's skin (572 per breast), with a response table from FEM for the local dent. Nothing has to be retrained for a new collider.
+- **Input filter and delay layer.** Accelerations beyond what the model was trained on are compressed smoothly, and a frame that lags a little behind the chest softens the motion. The delay layer can be turned off.
+- **Baker.** Each vertex goes through the placement into the model's space and takes the motion of the nearest place on the skin of the model's own torso. Skin weights are not used. The pitch of the placement only decides where the model lies, not the direction it swings in.
 
 The right breast is the left one mirrored. Both are solved in one state, so they influence each other.
 
 | File | Content |
 |---|---|
-| `src/export.js` | adds the shape keys to the opened `.glb` or `.vrm`, and leaves the rest as it is |
-| `src/bake.js` | the baker: placement, automatic fit, follow share, embedding, contact points |
-| `src/breast.js` | the runtime: pose in, vertices out |
-| `src/contact.js`, `src/balls.js`, `src/touch.js` | contact, thrown balls, the hand that follows the pointer |
-| `src/filter.js`, `src/clavicle.js` | input filter, clavicle limit |
-| `src/package.js` | reads the model file |
-| `src/character.js`, `src/skeleton.js`, `src/normals.js` | reads the character, draws its bones, updates normals |
+| `baker/`, `viewer/`, `index.html`, `page/` | the baker, the viewer, the first page, their shared style. The baker and the viewer never call each other; only the baked file connects them |
+| `baker/src/` | the bake, automatic fit, placement files, drawing the bones and the rib cage, flat views |
+| `viewer/src/` | the list of `animations/`, reading and retargeting animations, see-through clothes, changing shaders, the plate, showing the delay layer |
+| `shaders/` | how to write a shader for the viewer |
+| `runtime/actor.js` | opens a baked character and makes it follow its bones; the place to start a port to an engine |
+| `runtime/breast.js` | the chest's pose in, vertices out |
+| `runtime/gpu.js`, `runtime/gpu/`, `runtime/contact.js` | on the GPU: the step, the bra, contact, vertices; tying the places of the contact to the bones |
+| `runtime/bra.js`, `runtime/touch.js` | the bra, the hand that follows the pointer |
+| `runtime/filter.js`, `lag.js`, `motion.js`, `clavicle.js` | input filter, delay layer, a step's motion inputs, clavicle limit |
+| `runtime/carrier.js`, `skin.js` | moving the motion from the model's skin to a mesh |
+| `runtime/file.js`, `package.js`, `character.js`, `normals.js` | writes and reads the shape keys of a `.glb` or `.vrm`, reads the model file and the character, updates normals |
 
-`weights/mlbd-v0.1.safetensors` is a standard safetensors file. It holds the networks, the shape keys and the contact table as tensors, and the settings as JSON in the metadata field `mlbd`. Other safetensors models do not fit: the baker needs these tensors.
+`weights/mlbd-v0.2.safetensors` is a standard safetensors file. It holds the network, the shape keys and the bra as tensors, and the settings as JSON in the metadata field `mlbd`. The data for contact is beside it, in `mlbd-v0.2.gpu.json` and `.bin`. Other safetensors models do not fit: the baker needs these tensors.
 
 ## Limits
 
-- This page keeps the clavicles at rest. The model does take their rotation (`turns` in `src/breast.js`).
 - The model was trained on one body shape and one size. Placing it on a very different one scales the motion but not the physics.
-- Contact covers the breasts only. Very fast or heavy balls leave the range it was trained and checked in.
-- The export holds the shape keys (`MLBD_L_…`, `MLBD_R_…`), not the motion. An engine still needs its own port of the runtime. A pose or jiggle key at 1 moves its strongest point 10 mm; the runtime's coefficients times `unit` give the key values. `unit`, the placement and the three bones are in the file's top-level `extras.mlbd`.
+- Contact covers the breasts only and needs WebGPU. Without it only the motion and the bra are computed. Something pressed in very deep goes through.
+- The breasts touching each other is not solved separately.
+- The export holds the shape keys (`MLBD_L_…`, `MLBD_R_…`), not the motion. An engine still needs its own port of the runtime. A key at 1 moves its strongest point 10 mm; the runtime's coefficients times `unit` give the key values. `unit`, the placement and the three bones are in the file's top-level `extras.mlbd`.
 
 ## Training data
 
-The simulations were driven by motion from [LAFAN1](https://github.com/ubisoft/ubisoft-laforge-animation-dataset) (Ubisoft La Forge, CC BY-NC-ND 4.0), retargeted, and by synthetic trajectories made for this project. The original motion, the retargeted clips and the simulated trajectories are not part of this repository. The breast's shape is a parametric model whose proportions were set with a game character's build as reference. No game mesh, texture or animation is included.
+The network was trained on simulations driven by motion from [LAFAN1](https://github.com/ubisoft/ubisoft-laforge-animation-dataset) (Ubisoft La Forge, CC BY-NC-ND 4.0), retargeted, and by synthetic trajectories made for this project. The motion was retargeted to a game character's skeleton, and a small amount of game animation was used to check the results and to normalize the inputs. That animation was not used for training. The original motion, the retargeted clips and the simulated trajectories are not part of this repository. The breast's shape is that of a body modeled for this project. No game mesh, texture or animation is included.
 
 The FEM solver and the training code are not part of this release.
 

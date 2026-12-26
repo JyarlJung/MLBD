@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MLBD Baker</title>
+<meta name="description" content="Bake a trained soft-tissue model onto your own character, in the browser.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../page/style.css">
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
+</head>
+<body>
+<main id="stage"><canvas id="view"></canvas><div id="labels" aria-hidden="true"></div>
+  <div id="tools"><button id="reset" type="button" data-t="reset"></button><div id="eye" role="group"><button type="button" data-view="" data-t="eye_free" aria-pressed="true"></button><button type="button" data-view="front" data-t="eye_front" aria-pressed="false"></button><button type="button" data-view="side" data-t="eye_side" aria-pressed="false"></button></div></div>
+  <div id="scale" role="img" hidden><i></i><span>100%</span><span>50%</span><span>0%</span></div>
+  <p id="hint"></p></main>
+<aside id="panel">
+  <header><h1><a href="../">MLBD</a> Baker</h1><div id="lang" role="group" aria-label="Language"></div></header>
+  <nav id="steps"></nav>
+  <div id="pages">
+    <section data-step="1"><h2 data-t="mesh"></h2><p class="lead" data-t="mesh_lead"></p>
+      <h3 class="first" data-t="torso"></h3>
+      <div class="choice two"><button id="high" type="button"><b data-t="high"></b><span data-t="high_note"></span></button><button id="low" type="button"><b data-t="low"></b><span data-t="low_note"></span></button></div>
+      <h3 data-t="own"></h3>
+      <div class="choice"><label class="file"><span id="glbName"></span><input id="glb" type="file" accept=".glb,.vrm"></label></div>
+      <p id="meshNote" class="note bad" role="status"></p></section>
+    <section data-step="2" hidden><h2 data-t="bones"></h2>
+      <label class="field chest"><span data-t="chest"></span><select id="chest"></select></label>
+      <label class="field left"><span data-t="left"></span><select id="left"></select></label>
+      <label class="field right"><span data-t="right"></span><select id="right"></select></label>
+      <details id="used" hidden><summary id="usedOf"></summary><div id="meshes"></div></details>
+      <div class="head"><h3 data-t="place"></h3><span><button id="auto" type="button" data-t="auto"></button> <button id="default" type="button" data-t="default"></button></span></div><div id="show"></div><div id="fit"></div>
+      <div class="pair"><button id="fitSave" type="button" data-t="fitSave"></button><label class="file"><span data-t="fitOpen"></span><input id="fitOpen" type="file" accept=".json"></label></div>
+      <p class="note" data-note="2" role="status"></p></section>
+    <section data-step="3" hidden><h2 data-t="weights"></h2><p class="lead" data-t="weights_lead"></p>
+      <div class="choice"><button id="builtin" type="button">MLBD</button><label class="file"><span id="pkgFile"></span><input id="pkg" type="file" accept=".safetensors"></label></div>
+      <dl id="pkgInfo"></dl><p id="pkgNote" class="note bad" role="status"></p></section>
+    <section data-step="4" hidden><h2 data-t="bake"></h2><p class="lead" data-t="bake_lead"></p>
+      <div id="range"><div class="head"><h3 data-t="blend"></h3><button id="blendDefault" type="button" data-t="default"></button></div><div id="blend"></div></div>
+      <p class="note" data-note="4" role="status"></p>
+      <div id="after" hidden><p class="lead" data-t="after"></p><button class="save" type="button"></button> <button id="again" type="button" data-t="again"></button></div></section>
+    <section data-step="5" hidden><h2 data-t="test"></h2>
+      <p class="lead" data-t="lead_move"></p>
+      <button class="save" type="button"></button><p class="note" data-note="5" role="status"></p></section>
+  </div>
+  <div id="turn"><button id="back" type="button" data-t="back"></button><button id="next" type="button" class="main" data-t="next"></button><button id="bake" type="button" class="main" data-t="bakeNow" hidden></button><button id="view3d" type="button" class="main" data-t="view3d" hidden></button></div>
+  <footer><div id="foot_code"></div><div id="foot_weights"></div></footer>
+</aside>
+<script type="module" src="app.js"></script>
+</body>
+</html>

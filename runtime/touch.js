@@ -1,9 +1,10 @@
 // A hand on the pointer: it stays just off the breasts under the pointer, and presses in and closes while the button is held.
 // Everything here is in the chest frame, on the shape at rest, so the dent the hand makes does not move the hand.
-import { BufferAttribute, BufferGeometry, CapsuleGeometry, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, Raycaster, SphereGeometry, Vector3 } from "three";
-import { CORE, GLASS, TAIL } from "./balls.js";
+import { BufferAttribute, BufferGeometry, CapsuleGeometry, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Raycaster, SphereGeometry, Vector3 } from "three";
 
-const GAP = 0.012, STIFF = 100000; // m off the skin; Pa/m
+export const GLASS = new MeshStandardMaterial({ color: 0x6aa9ff, transparent: true, opacity: 0.35, roughness: 0.4, depthWrite: false }); // the hand and the host's plate
+const GAP = 0.012; // m off the skin
+const SINK = 0.4, TAIL = 0.04; // of the palm's thickness: how deep the skin may stand in it before the ribs stop it; m: half of the palm's tail
 const FOLLOW = 3.5, PRESS = 2; // Hz of the critically damped springs
 const UP = new Vector3(1, 0, 0);
 
@@ -23,7 +24,7 @@ const HAND = {
 export class Touch {
   // parts: [{ position, normal (arrays at rest), index, share (0..1 per vertex: how far it follows the breast) }]
   constructor(parts, settings) {
-    this.s = settings; // { sizeMm, depthMm }
+    this.s = settings; // { sizeMm, depthMm, stiff (Pa per m of depth) }
     this.parts = parts.map(p => {
       const g = new BufferGeometry().setAttribute("position", new BufferAttribute(p.position, 3)).setAttribute("normal", new BufferAttribute(p.normal, 3)).setIndex(new BufferAttribute(p.index, 1)), on = new Set(p.index);
       return { ...p, on: [...on].filter(i => p.share[i] > 0.5), used: [...on], mesh: new Mesh(g, new MeshBasicMaterial({ side: DoubleSide })) };
@@ -32,7 +33,7 @@ export class Touch {
     const { palm } = HAND, [a, b] = palm.half;
     this.mesh = new Group().add(new Mesh(plate(a, b, palm.rad), GLASS));
     for (const f of HAND.fingers) for (const l of f.len) this.mesh.add(new Mesh(new CapsuleGeometry(f.rad, l, 8, 16), GLASS));
-    for (const k of this.mesh.children) k.renderOrder = 2;
+    for (const k of this.mesh.children) k.renderOrder = 1e4; // over the character's see-through parts, whatever the shader
     this.mesh.visible = false;
     (this.caster = new Raycaster()), (this.inverse = new Matrix4());
     let tip = -Infinity;
@@ -122,7 +123,7 @@ export class Touch {
 
   collide(breast) { // the colliders of this frame, and the hand where it is
     if (!this.at) return;
-    const { r } = this, { fit, scale, contact } = breast, t = this.press, R = HAND.palm.rad * r;
+    const { r } = this, { fit, scale, gpu: { skin } } = breast, t = this.press, R = HAND.palm.rad * r;
     // the palm's face where the ball's was: its middle that much further in
     const c = this.x.clone().addScaledVector(this.n, R - r - t * (GAP + this.s.depthMm / 1000));
     let lack = 0; // the open hand off the skin where it curves: the ends of every piece
@@ -131,14 +132,15 @@ export class Touch {
       lack = Math.max(lack, p.r + 0.8 * GAP - this.nearest(w.copy(p.c).addScaledVector(axis, e * h)).d);
     c.addScaledVector(this.n, (1 - t) * lack);
     const D = this.n.clone().transformDirection(fit), q = c.clone().applyMatrix4(fit);
-    const bed = t > 0.01 && contact.bed(q.toArray(), R * scale, D.toArray(), CORE * R * scale);
-    if (bed?.floor < 0) c.copy(q.addScaledVector(D, -bed.floor)).applyMatrix4(this.inverse.copy(fit).invert()); // the ribs stop it
+    skin.place(breast.shown); // as it was last drawn
+    const floor = t > 0.01 ? skin.bed(q.toArray(), R * scale, D.toArray(), SINK * R * scale) : null;
+    if (floor < 0) c.copy(q.addScaledVector(D, -floor)).applyMatrix4(this.inverse.copy(fit).invert()); // the ribs stop it
     const pieces = this.pose(c, t);
     pieces.forEach((p, i) => {
       const o = p.c.clone().applyMatrix4(fit), X = p.u.clone().transformDirection(fit), Y = p.v.clone().transformDirection(fit), h = p.half.map(v => v * scale);
       Y.addScaledVector(X, -X.dot(Y)).normalize(); // the fit may shear
-      if (!i) (h[2] = TAIL), o.addScaledVector(D, TAIL); // the palm with a tail out of the body, as the ball had (third axis taken as X x Y)
-      breast.add(o.toArray(), p.r * scale, h, X.toArray(), Y.toArray(), STIFF, 0, CORE * p.r * scale);
+      if (!i) (h[2] = TAIL), o.addScaledVector(D, TAIL); // the palm with a tail out of the body: the skin cannot be behind it (third axis taken as X x Y)
+      breast.add(o.toArray(), p.r * scale, h, X.toArray(), Y.toArray(), this.s.stiff);
     });
     this.show(pieces);
   }

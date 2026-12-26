@@ -18,6 +18,12 @@ export class DynFilter {
     this.cuts = this.sat = 0;
   }
 
+  // The world moved by d (a loop unwrapped): the filter's positions with it
+  shift(d) {
+    for (const k of ["pc", "pc1", "pf"]) if (this[k]) this[k] = add(this[k], d);
+    this.off = sub(this.off, d);
+  }
+
   // The time between steps changed: the last but one frame moves, so the velocity stays
   respace(h) {
     if (this.n >= 2) {

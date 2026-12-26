@@ -1,4 +1,4 @@
-mlbd-v0.1.safetensors
+mlbd-v0.2.safetensors, mlbd-v0.2.gpu.json, mlbd-v0.2.gpu.bin
 Copyright 2026 JyarlJung
 
 The model weights, the shape keys, the shape samples and the contact response table in this folder, and
@@ -8,7 +8,7 @@ License (CC BY-NC 4.0).
   Summary:     https://creativecommons.org/licenses/by-nc/4.0/
   Legal code:  https://creativecommons.org/licenses/by-nc/4.0/legalcode
 
-Attribution: "MLBD v0.1 by JyarlJung", with a link to this repository.
+Attribution: "MLBD v0.2 by JyarlJung", with a link to this repository.
 
 Trained on simulations driven by motion from LAFAN1 (Ubisoft La Forge, CC BY-NC-ND 4.0) and by synthetic
 trajectories. No LAFAN1 data is included.

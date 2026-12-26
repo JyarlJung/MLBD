@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MLBD Viewer</title>
+<meta name="description" content="Play a character with a baked soft-tissue model, in the browser.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../page/style.css">
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
+</head>
+<body>
+<main id="stage"><canvas id="view"></canvas>
+  <div id="empty"><p data-t="empty"></p></div>
+  <div id="tools"><button id="whole" type="button" data-t="whole"></button><button id="near" type="button" data-t="near"></button></div>
+  <p id="hint"></p></main>
+<aside id="panel">
+  <header><h1><a href="../">MLBD</a> <span data-t="viewer"></span></h1><div id="lang" role="group" aria-label="Language"></div></header>
+  <div id="pages" class="plain">
+    <section><h2 data-t="mesh"></h2>
+      <div class="choice"><label class="file"><span id="fileName"></span><input id="file" type="file" accept=".glb,.vrm"></label></div>
+      <p id="note" class="note" role="status"></p>
+      <button id="bake" type="button" data-t="bake" hidden></button>
+      <label id="weights" class="file" hidden><span data-t="weights"></span><input id="pkg" type="file" accept=".safetensors"></label></section>
+    <section data-on="file"><h2 data-t="motion"></h2><div id="pick"></div>
+      <label class="file"><span id="clipName"></span><input id="clip" type="file" accept=".vrma,.glb"></label>
+      <div id="play"></div>
+      <p id="clipNote" class="note" role="status"></p><div id="rigs"></div></section>
+    <section data-on="file"><h2 data-t="shading"></h2><div id="shaders"></div><p id="shaderNote" class="note" role="status"></p><div id="controls"></div></section>
+    <section data-on="breast"><h2 data-t="breast"></h2><div id="breast"></div></section>
+    <section data-on="breast"><h2 data-t="contact"></h2><div class="tools" id="contact" role="radiogroup"></div><div id="depth"></div><div id="press"></div></section>
+  </div>
+  <footer><div id="license"></div></footer>
+</aside>
+<script type="module" src="app.js"></script>
+</body>
+</html>

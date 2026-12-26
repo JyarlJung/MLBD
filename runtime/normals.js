@@ -1,5 +1,5 @@
 // Normals of a mesh whose vertices move in a part of it: the turn of the recomputed vertex normal, applied to the authored one.
-const place = (P, i) => `${Math.round(P[3 * i] * 1e5)},${Math.round(P[3 * i + 1] * 1e5)},${Math.round(P[3 * i + 2] * 1e5)}`;
+export const place = (P, i) => `${Math.round(P[3 * i] * 1e5)},${Math.round(P[3 * i + 1] * 1e5)},${Math.round(P[3 * i + 2] * 1e5)}`;
 
 export class Normals {
   constructor(geometry, moved) { // moved: vertex indices

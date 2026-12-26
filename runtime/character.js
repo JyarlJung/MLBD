@@ -1,4 +1,4 @@
-// A skinned glTF / VRM as the baker sees it: rest pose, bones, meshes in the chest frame.
+// A skinned glTF / VRM: rest pose, bones, meshes in the chest frame.
 import { Matrix3, Matrix4, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
@@ -10,12 +10,13 @@ const GUESS = { chest: [/upper_?chest/i, /spine_?0?3/i, /spine_?0?2/i, /chest$/i
 
 export async function readCharacter(buffer) {
   const { scene, parser } = await new GLTFLoader().parseAsync(buffer, ""), character = new Character(scene);
-  (character.file = buffer), (character.number = m => { const { meshes, primitives } = parser.associations.get(m); return { mesh: meshes, primitive: primitives }; }); // its place in the file
+  (character.file = buffer), (character.parser = parser), (character.number = m => { const { meshes, primitives } = parser.associations.get(m); return { mesh: meshes, primitive: primitives }; }); // its place in the file
   return character;
 }
 
 export class Character {
   constructor(scene) {
+    this.root = scene;
     scene.updateMatrixWorld(true);
     this.meshes = [];
     const bones = new Set();
