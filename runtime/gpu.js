@@ -94,8 +94,9 @@ export class GpuHost {
     this.points.forEach((p, i) => rows(P, i, T.multiplyMatrices(this.toCup, p.bone.matrixWorld).multiply(p.inverse)));
     this.bones.forEach((p, i) => rows(W, i, T.multiplyMatrices(p.o.matrixWorld, p.inv)));
     gpu.setBones(P, W, this.toCup.elements);
-    const out = await gpu.frame({ q, qm, slots, alpha: b.alpha, draw: true }, b.B, b.n, 0).catch(e => { if (!this.gone) throw e; }); // disposed meanwhile: its buffers are gone
+    const out = await gpu.frame({ q, qm, slots, alpha: b.alpha, draw: true, tap: b.watched }, b.B, b.n, 0).catch(e => { if (!this.gone) throw e; }); // disposed meanwhile: its buffers are gone
     if (!out || this.gone || b.gpu !== this || b.q !== q) return; // or reset, or put aside
+    if (out.tap && slots.length) { const { w, h1, h2, dq } = out.tap; b.seen = { x: Float32Array.from([...out.qm, ...(slots.length > 1 ? q : qm), ...w, ...slots.at(-1).subarray(AT.net, AT.net + 105)]), y: [h1, h2, dq] }; }
     q.set(out.q), qm.set(out.qm);
     this.ms += 0.05 * (performance.now() - t0 - this.ms);
     this.pressed = out.f.reduce((s, f) => s + Math.max(f, 0), 0); // N

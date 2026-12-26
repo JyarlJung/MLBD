@@ -11,6 +11,7 @@ import { readClips } from "./src/clips.js";
 import { MAIN, readHumanoid } from "./src/humanoid.js";
 import { LagView } from "./src/lagview.js";
 import { nearestLayers } from "./src/layers.js";
+import { NetView } from "./src/netview.js";
 import { DEEPEST, Plate } from "./src/plate.js";
 import { Retarget } from "./src/retarget.js";
 import { readSets } from "./src/sets.js";
@@ -20,14 +21,14 @@ import { TEXT } from "./text.js";
 const MODEL = "mlbd-v0.2", WEIGHTS = `../weights/${MODEL}.safetensors`; // in weights/: MODEL.safetensors and MODEL.gpu.json, .gpu.bin
 const $ = id => document.getElementById(id), L = language(TEXT, words), { t } = L;
 const LAG = { on: true, hz: 2.5, zeta: 0.5, trav: 1, mix: 0.5, axes: [1, 0, 0], rotAxes: [0, 0, 0] }, KEY = "mlbd-animation", SHADER = "mlbd-shader"; // LAG: DelayLayer.p
-const S = { playing: true, time: 0, rate: 1, tool: "none", bra: braSettings(), lag: { ...LAG }, lagView: { on: false, times: 3, open: false }, finger: { sizeMm: 25, depthMm: 30, stiff: 5e5 }, on: true, note: null,
+const S = { playing: true, time: 0, rate: 1, tool: "none", bra: braSettings(), lag: { ...LAG }, lagView: { on: false, times: 3, open: false }, finger: { sizeMm: 25, depthMm: 30, stiff: 5e5 }, on: true, net: true, note: null,
   sets: [], set: null, find: "", at: "", mine: null, clips: [], clip: null, clipNote: null, fixes: new Map(),
   shaders: [], shader: "", shading: null, shaderNote: null }; // at: the playing file's address, "mine" (the opened file) or "" (the pose at rest)
 
 // ---- scene ----
 const renderer = new THREE.WebGLRenderer({ canvas: $("view"), antialias: true, alpha: true, stencil: true }), canvas = renderer.domElement;
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(28, 1, 0.01, 50), orbit = new OrbitControls(camera, canvas), plate = new Plate(), lagView = new LagView();
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(28, 1, 0.01, 50), orbit = new OrbitControls(camera, canvas), plate = new Plate(), lagView = new LagView(), netView = new NetView($("net"));
 const sun = new THREE.DirectionalLight(0xffffff, 2.4); // goes with the camera
 sun.position.set(-0.7, 0.9, 1), camera.add(sun, sun.target), scene.add(camera, new THREE.HemisphereLight(0xffffff, 0x8a929c, 1.3));
 orbit.enableDamping = true;
@@ -237,7 +238,7 @@ function panel() {
     worn();
     $("breast").replaceChildren(check(t("on"), S.on, v => ((S.on = v), pick("none"), actor.enable(v), panel())),
       ...(S.on ? [choice(t("lift"), [0, ...lifts], bra.on ? bra.lift : 0, v => ((bra.on = v > 0), v && (bra.lift = v), worn()), v => `${v} %`), ...holds,
-        check(t("lag"), lag.on, v => ((lag.on = v), delay(true), panel())), ...(lag.on ? delays() : [])] : []));
+        check(t("lag"), lag.on, v => ((lag.on = v), delay(true), panel())), ...(lag.on ? delays() : []), check(t("net"), S.net, v => (S.net = v))] : []));
   }
   const license = actor?.about.license;
   $("license").textContent = license ? (license === "private" ? t("unshared") : t("license", license)) : "";
@@ -288,10 +289,11 @@ async function draw(now) {
   if (actor) {
     if (S.tool === "wall") plate.move(dt);
     if (S.tool === "touch") S.hand.move(dt);
-    await actor.update(dt);
+    actor.breast.watched = S.net && S.on;
+    await actor.update(dt), netView.draw(actor.breast.seen, actor.breast.pkg, dt);
     if ((lagView.lines.visible = S.on && S.lag.on && S.lagView.on)) lagView.update(actor.breast, S.lagView.times);
   }
-  orbit.update(), shaded(dt);
+  netView.show(!!S.actor && S.net && S.on), orbit.update(), shaded(dt);
 }
 function step(dt) { // the character's motion
   const { retarget: r } = S;
@@ -301,7 +303,7 @@ function step(dt) { // the character's motion
   r.pose(S.time);
 }
 L.write(), panel(), renderer.setAnimationLoop(frame);
-window.mlbd = { S, open, mine, play, shade, frame, draw, renderer, scene, camera, orbit, plate, lagView };
+window.mlbd = { S, open, mine, play, shade, frame, draw, renderer, scene, camera, orbit, plate, lagView, netView };
 readSets().then(sets => { // the last one played, or the first that sounds like standing
   Object.assign(S, { sets, set: sets[0] ?? null });
   const files = sets.flatMap(s => s.files), last = localStorage.getItem(KEY), f = last === "" ? null : files.find(f => f.url === last) ?? files.find(f => /idle_?loop/i.test(f.name)) ?? files.find(f => /idle|stand/i.test(f.name)) ?? files[0];

@@ -10,7 +10,7 @@ export const TEXT = {
     unshared: "Private model: do not publish", license: l => `Weights and results license: ${l}`,
     bad_noClip: "There is no animation in this file.", lacks_mesh: "Some bones of the mesh were not recognized. Choose them below.", lacks_clip: "Some bones of the animation were not recognized. Choose them below.", rig_clip: "Bones of the animation", rig_mesh: "Bones of the mesh", L: "Left", R: "Right", part_hips: "hips", part_neck: "neck", part_head: "head", part_shoulder: "shoulder", part_upperArm: "upper arm", part_lowerArm: "forearm", part_hand: "hand", part_upperLeg: "thigh", part_lowerLeg: "shin", part_foot: "foot",
     openClip: "Open one .vrma / .glb", sets: "Set", noFolder: "animations/", find: "Search", still: "None (rest pose)", stiff: "Stiffness", lag_zeta: "Damping ratio", lag_trav: "Travel low-pass", lag_axes: "Strength per axis", lag_up: "Move: up, down", lag_front: "Move: front, back", lag_side: "Move: sideways", lag_nod: "Turn: pitch", lag_twist: "Turn: yaw", lag_roll: "Turn: roll", lag_view: "Show the lagged frame", lag_times: "Shown larger", mine: n => `Opened file: ${n}`,
-    shading: "Shading", plain: "Materials of the file", noShader: n => `The shader could not be used: ${n}`,
+    net: "Show the network", shading: "Shading", plain: "Materials of the file", noShader: n => `The shader could not be used: ${n}`,
   },
   ko: {
     viewer: "Viewer", empty: "Baker에서 구운 .glb나 .vrm을 열거나 여기에 끌어다 놓으세요.", whole: "전신", near: "가슴 쪽", hint: "드래그로 둘러보고 휠로 확대합니다.",
@@ -23,7 +23,7 @@ export const TEXT = {
     unshared: "개인용 모델입니다. 공개하지 마세요.", license: l => `웨이트, 결과 라이선스: ${l}`,
     bad_noClip: "이 파일에는 애니메이션이 없습니다.", lacks_mesh: "메시의 뼈 일부를 알아보지 못했습니다. 아래에서 골라 주세요.", lacks_clip: "애니메이션의 뼈 일부를 알아보지 못했습니다. 아래에서 골라 주세요.", rig_clip: "애니메이션의 뼈", rig_mesh: "메시의 뼈", L: "왼쪽", R: "오른쪽", part_hips: "골반", part_neck: "목", part_head: "머리", part_shoulder: "쇄골", part_upperArm: "위팔", part_lowerArm: "아래팔", part_hand: "손", part_upperLeg: "허벅지", part_lowerLeg: "종아리", part_foot: "발",
     openClip: "파일 하나 열기 (.vrma / .glb)", sets: "세트", noFolder: "animations/", find: "검색", still: "없음 (기본 포즈)", stiff: "단단함", lag_zeta: "감쇠비 ζ", lag_trav: "이동 속도 저역", lag_axes: "축별 세기", lag_up: "이동: 위아래", lag_front: "이동: 앞뒤", lag_side: "이동: 좌우", lag_nod: "회전: Pitch", lag_twist: "회전: Yaw", lag_roll: "회전: Roll", lag_view: "가상 본 보기 (회색 몸 / 색 지연)", lag_times: "보기 배율", mine: n => `가져온 파일: ${n}`,
-    shading: "셰이딩", plain: "기본 재질 (파일)", noShader: n => `셰이더를 쓸 수 없습니다: ${n}`,
+    net: "신경망 보기", shading: "셰이딩", plain: "기본 재질 (파일)", noShader: n => `셰이더를 쓸 수 없습니다: ${n}`,
   },
   ja: {
     viewer: "Viewer", empty: "Bakerでベイクした .glb か .vrm を開くか、ここにドロップしてください。", whole: "全身", near: "胸元", hint: "ドラッグで見回し、ホイールで拡大します。",
@@ -36,6 +36,6 @@ export const TEXT = {
     unshared: "個人用モデル。公開しないでください。", license: l => `ウェイト、結果のライセンス: ${l}`,
     bad_noClip: "このファイルにはアニメーションがありません。", lacks_mesh: "メッシュのボーンの一部を認識できませんでした。下で選んでください。", lacks_clip: "アニメーションのボーンの一部を認識できませんでした。下で選んでください。", rig_clip: "アニメーションのボーン", rig_mesh: "メッシュのボーン", L: "左", R: "右", part_hips: "骨盤", part_neck: "首", part_head: "頭", part_shoulder: "鎖骨", part_upperArm: "上腕", part_lowerArm: "前腕", part_hand: "手", part_upperLeg: "太もも", part_lowerLeg: "すね", part_foot: "足",
     openClip: "ファイルを1つ開く (.vrma / .glb)", sets: "セット", noFolder: "animations/", find: "検索", still: "なし(基本ポーズ)", stiff: "硬さ", lag_zeta: "減衰比 ζ", lag_trav: "移動速度の低域", lag_axes: "軸ごとの強さ", lag_up: "移動: 上下", lag_front: "移動: 前後", lag_side: "移動: 左右", lag_nod: "回転: Pitch", lag_twist: "回転: Yaw", lag_roll: "回転: Roll", lag_view: "遅延フレームを表示", lag_times: "表示倍率", mine: n => `開いたファイル: ${n}`,
-    shading: "シェーディング", plain: "標準マテリアル (ファイル)", noShader: n => `シェーダーを使えません: ${n}`,
+    net: "ニューラルネットワークを表示", shading: "シェーディング", plain: "標準マテリアル (ファイル)", noShader: n => `シェーダーを使えません: ${n}`,
   },
 };

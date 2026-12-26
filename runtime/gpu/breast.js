@@ -82,13 +82,14 @@ export class GpuBreast {
   // The steps of one frame from the state q, qm and, with draw, the vertices of the pose alpha of the way between the last two.
   // B, n: colliders (cup frame, STRIDE floats each), any number, the first `arms` the character's arms; the GPU gets those
   // near a breast. -> { q, qm, x, n: vertices and normals in bind space (4 floats each), f: N on each point }
-  async frame({ q, qm, slots, alpha, draw }, B, n, arms) {
+  // tap: also what the network of the last step took and gave: w the linear step, h1, h2 its layers, dq its answer
+  async frame({ q, qm, slots, alpha, draw, tap = false }, B, n, arms) {
     const { dev, buf } = this, got = this.near.pick(B, n, arms), end = new Float32Array(SLOT);
     (this.balls = got.n), (end[AT.alpha] = alpha);
     dev.queue.writeBuffer(buf[0], 0, this.uniforms(got.n)), dev.queue.writeBuffer(buf[3], 0, Float32Array.from([...q, ...qm]));
     if (got.n) dev.queue.writeBuffer(buf[7], 0, got.data);
-    const back = [[3, 8 * NQ], ...(draw ? [[14, buf[14].size], [16, buf[16].size], ...(got.n ? [[8, buf[8].size]] : [])] : [])];
-    const to = this.spare.pop() ?? dev.createBuffer({ size: 8 * NQ + buf[14].size + buf[16].size + buf[8].size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const back = [[3, (tap ? 12 : 8) * NQ], ...(tap ? [[13, buf[13].size], [24, buf[24].size]] : []), ...(draw ? [[14, buf[14].size], [16, buf[16].size], ...(got.n ? [[8, buf[8].size]] : [])] : [])];
+    const to = this.spare.pop() ?? dev.createBuffer({ size: 12 * NQ + [13, 24, 14, 16, 8].reduce((s, k) => s + buf[k].size, 0), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     for (let i = 0; ; i += SLOTS - 1) {
       const part = slots.slice(i, i + SLOTS - 1), last = i + SLOTS - 1 >= slots.length, T = new Float32Array(SLOT * (part.length + 1));
       part.forEach((s, k) => T.set(s, SLOT * k)), T.set(end, SLOT * part.length);
@@ -108,9 +109,9 @@ export class GpuBreast {
     await to.mapAsync(GPUMapMode.READ, 0, size);
     const D = new Float32Array(to.getMappedRange(0, size).slice(0));
     to.unmap(), this.spare.push(to);
-    let o = 2 * NQ;
-    const [x, nn, f] = back.slice(1).map(([, s]) => D.subarray(o, (o += s / 4)));
-    return { q: D.subarray(0, NQ), qm: D.subarray(NQ, 2 * NQ), x, n: nn, f: f ?? [] };
+    let o = back[0][1] / 4;
+    const { d2, d3 } = this.src.act, [A, I] = tap ? back.splice(1, 2).map(([, s]) => D.subarray(o, (o += s / 4))) : [], [x, nn, f] = back.slice(1).map(([, s]) => D.subarray(o, (o += s / 4)));
+    return { q: D.subarray(0, NQ), qm: D.subarray(NQ, 2 * NQ), x, n: nn, f: f ?? [], tap: tap ? { w: D.subarray(2 * NQ, 3 * NQ), h1: A.subarray(0, d2), h2: I.subarray(d2, d3), dq: A.subarray(d3, d3 + NQ) } : null };
   }
 
   uniforms(balls) {

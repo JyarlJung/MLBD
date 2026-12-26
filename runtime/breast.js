@@ -34,7 +34,7 @@ export class Breast {
     this.parts = parts.map(p => ({ ...p, rest: p.position.array.slice() }));
     this.fit = new Matrix4().set(...A[0], b[0], ...A[1], b[1], ...A[2], b[2], 0, 0, 0, 1); // chest -> cup
     this.scale = 1 / Math.cbrt(new Matrix4().set(...Ai[0], 0, ...Ai[1], 0, ...Ai[2], 0, 0, 0, 0, 1).determinant());
-    this.gpu = null;
+    (this.gpu = null), (this.watched = false), (this.seen = null); // watched: keep what the network of the last step took (x) and gave, layer by layer (y)
     this.B = new Float64Array(MAX * STRIDE);
     this.colliders = () => {}; // called once per frame: add()s what the host moves
     this.reset();
@@ -102,6 +102,7 @@ export class Breast {
       const [Fm, F0] = hist, m = motion(cur, F0, Fm, h, { g0: man.g0 });
       const lin = this.hold(linear(this.prior, q, qm, m, this.support(cur.pull)));
       const dn = this.net.run([...q, ...qm, ...lin, ...m.kin, ...cur.f, ...F0.f, ...Fm.f]), r = a.q_range, n = q.length;
+      if (this.watched) this.seen = this.net;
       qm.set(q);
       for (let i = 0; i < n; i++) q[i] = Math.min(Math.max(lin[i] + dn[i], r[i]), r[n + i]);
     }
