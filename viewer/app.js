@@ -67,7 +67,7 @@ async function open(buffer, name, pkg = null, torso = null) { // torso: of S.tor
     actor.breast.colliders = () => { if (S.tool === "wall") plate.collide(actor.breast, actor.turn, S.finger.stiff); if (S.tool === "touch") S.hand.collide(actor.breast); };
     await shade();
     if (own !== turn) return;
-    look(false), say(() => [t("moving", actor.vertices), actor.host?.missed > 0.1 * actor.host?.skin.N ? t("missed") : "", actor.contact ? "" : t("noGpu")].filter(Boolean).join(" "));
+    look(false), say(() => [t("moving", actor.vertices), actor.host?.missed > 0.1 * actor.host?.skin.N ? t("missed") : "", actor.contact || actor.fault ? "" : t("noGpu"), actor.fault ? trouble(actor.fault) : ""].filter(Boolean).join(" "), !!actor.fault);
   } catch (e) {
     if (own !== turn) return;
     console.error(e), say(() => (TEXT.en[`bad_${e.kind}`] ? t(`bad_${e.kind}`, e.about?.model) : `${name}: ${e.message}`), true);
@@ -211,6 +211,7 @@ canvas.addEventListener("pointermove", e => {
 for (const n of ["pointerup", "pointercancel"]) canvas.addEventListener(n, () => ((pull = null), S.hand && (S.hand.held = false), (canvas.style.cursor = ""), (orbit.enabled = true)));
 
 // ---- the panel ----
+const trouble = e => (e.kind === "gpu" ? t("wrongGpu", `${e.gpu} / ${e.stage}`) : t("lostGpu", e.message)); // why the contact is off
 function say(note, bad = false) { (S.note = note), (S.bad = bad), panel(); }
 function radios(id, names, now, set, off = () => false) {
   $(id).replaceChildren(...names.map(n => {
@@ -295,7 +296,7 @@ function words() { panel(); }
 
 // ---- a frame ----
 let before = performance.now(), running = null; // one at a time: the GPU's answer may take longer than the screen's
-const frame = now => (running ??= draw(now).catch(e => { console.error(e); if (S.actor?.breast.gpu) S.actor.breast.useGpu(null), S.actor.breast.reset(), panel(); }).finally(() => (running = null)));
+const frame = now => (running ??= draw(now).catch(e => { console.error(e); if (S.actor?.breast.gpu) S.actor.breast.useGpu(null), S.actor.breast.reset(), pick("none"), say(() => trouble(e), true); }).finally(() => (running = null)));
 async function draw(now) {
   const dt = Math.min(Math.max(now - before, 0) / 1000, 0.1) * S.rate, { clientWidth: w, clientHeight: h } = canvas.parentElement, size = renderer.getSize(new THREE.Vector2());
   before = now;

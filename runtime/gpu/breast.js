@@ -1,9 +1,10 @@
 // The breast's frame on the GPU: buffers, pipelines and the order of the stages (shaders.js).
 //   per fixed step   the bra's force -> linear step -> contact -> network -> state
 //   per frame        shown state -> local dent -> vertices and normals in bind space -> back to the page
+import { check } from "./check.js";
 import { Step, braPoints, inverse, points, vertices } from "./model.js";
 import { MAX, Near, STRIDE } from "./near.js";
-import { AT, CUR, GRAM, HALF, NQ, QSIZE, SLOT, wgsl } from "./shaders.js";
+import { AT, SLOT, sizes, wgsl } from "./shaders.js";
 
 const SLOTS = 8; // of the step buffer: steps in one submission, the drawing's own one after them
 
@@ -26,25 +27,31 @@ const STAGES = {
 };
 const SWAP = { net2: 1 }; // the middle layer writes the second buffer of the activations
 
+// The GPU's answer is not to be used. stage: where it goes wrong, gpu: whose it is
+const wrong = (stage, { vendor, architecture, description }) => { const gpu = [vendor, architecture, description].filter(Boolean).join(" ") || "?"; return Object.assign(new Error(`wrong numbers from the GPU (${gpu}): ${stage}`), { kind: "gpu", stage, gpu }); };
+
 export class GpuBreast {
   // data: { net, run, keys, skin, rest, bones, meshes: points() -> vertices()' meshes }
   static async create(gpu, data, options = {}) {
     const b = new GpuBreast(gpu, data, options);
     await b.compile();
+    const bad = await check(b);
+    if (bad) { b.destroy(); throw wrong(bad.stage, gpu.info); }
     return b;
   }
 
-  constructor({ dev }, data, { keys: K = 128, push = 0.003, low = 400 } = {}) {
+  constructor({ dev, info }, data, { keys: K = 128, push = 0.003, low = 400 } = {}) {
     const D = GPUBufferUsage, S = D.STORAGE | D.COPY_DST | D.COPY_SRC;
-    Object.assign(this, { dev, balls: 0, push, low, spare: [] });
+    Object.assign(this, { dev, info, balls: 0, push, low, keys: K, spare: [] });
     const mk = (d, usage = S) => { const n = typeof d === "number" ? d : d.byteLength, b = dev.createBuffer({ size: Math.max(16, Math.ceil(n / 4) * 4), usage }); if (n && typeof d !== "number") dev.queue.writeBuffer(b, 0, d); return b; };
     this.mk = mk;
     const step = (this.step = new Step(data.net, data.run)), bra = braPoints(data.run), p = (this.p = points(data.run, data.skin, data.keys, data.rest, K)), m = (this.m = vertices(data.run, data.keys, data.meshes(p), K)), { n } = m;
+    const { NQ, HALF, GRAM, QSIZE } = (this.size = sizes(step.NQ));
     this.src = wgsl(step.L, { cols: p.cols, both: p.both, lk: K, bra, inAt: p.inAt, N: p.N, np: p.np });
     const act = 4 * this.src.act.size;
     this.buf = {
       0: mk(112, D.UNIFORM | D.COPY_DST), 1: mk(step.C), 2: mk(4 * SLOT * SLOTS), 3: mk(4 * QSIZE), 4: mk(p.S), 5: mk(p.data), 6: mk(48 * data.bones.points), 7: mk(4 * STRIDE * MAX), 8: mk(4 * p.N), 9: mk(4 * 2 * (HALF + 1) * p.cols), 12: mk(4 * NQ * (NQ + 1)), 13: mk(act), 24: mk(act),
-      14: mk(16 * n), 16: mk(16 * n), 17: mk(m.adj), 18: mk(m.nrm), 19: mk(48 * data.bones.vertices), 20: mk(m.V), 21: mk(m.data), 22: mk(8 * K), 23: mk(bra.data), 26: mk(4 * (2 * bra.w + NQ * bra.runs)),
+      14: mk(16 * n), 16: mk(16 * n), 17: mk(m.adj), 18: mk(m.nrm), 19: mk(48 * data.bones.vertices), 20: mk(m.V), 21: mk(m.data), 22: mk(8 * K), 23: mk(bra.data), 26: mk(4 * (2 * bra.w + NQ * bra.runs)), 30: mk(4),
     };
     const of = k => Math.ceil(k / 64), [d1, d2, d3] = step.L.nets, P = of(p.N);
     this.count = { bra1: of(bra.n), bra2: of((NQ / 4) * bra.runs), net1: of(d1.r), net2: of(d2.r), net3: of(d3.r), contact: P, push: P, amps: of(2 * K), gram: of(GRAM), skin: of(n), normal: of(n) };
@@ -56,7 +63,8 @@ export class GpuBreast {
     const { dev, buf } = this, module = dev.createShaderModule({ code: this.src.code }), info = await module.getCompilationInfo(), bad = info.messages.filter(m => m.type === "error");
     if (bad.length) throw new Error(bad.map(m => `${m.lineNum}:${m.linePos} ${m.message}`).join("\n"));
     this.pipe = {}, this.group = {};
-    await Promise.all(Object.entries(STAGES).map(async ([k, use]) => {
+    await Promise.all(Object.entries(STAGES).map(async ([k, own]) => {
+      const use = [...own, 30]; // shaders.js linked()
       this.pipe[k] = await dev.createComputePipelineAsync({ label: k, layout: "auto", compute: { module, entryPoint: k } });
       this.group[k] = dev.createBindGroup({ layout: this.pipe[k].getBindGroupLayout(0), entries: use.map(b => ({ binding: b, resource: { buffer: buf[SWAP[k] && (b === 13 || b === 24) ? 37 - b : b] } })) });
     }));
@@ -64,7 +72,7 @@ export class GpuBreast {
 
   // A bra ({ level (-1: none), lift, hold, press }) into one of the two places; a step mixes them
   wear(place, worn) {
-    const { level } = worn, { step: { L: { at } }, dev, buf } = this, put = (o, d) => dev.queue.writeBuffer(buf[1], 4 * o, d);
+    const { level } = worn, { step: { L: { at }, NQ }, dev, buf } = this, put = (o, d) => dev.queue.writeBuffer(buf[1], 4 * o, d);
     put(at.held + 3 * NQ * NQ * place, this.step.held(level)), put(at.bra + 4 * place, this.step.scalars(worn)), (this.levels[place] = level);
     const on = level < 0 ? -1 : this.normal; // the contact knows the normal bra's hold at every strength, whatever is worn
     if (on !== this.known) put(at.Sc, this.step.contactStep((this.known = on)));
@@ -84,7 +92,7 @@ export class GpuBreast {
   // near a breast. -> { q, qm, x, n: vertices and normals in bind space (4 floats each), f: N on each point }
   // tap: also what the network of the last step took and gave: w the linear step, h1, h2 its layers, dq its answer
   async frame({ q, qm, slots, alpha, draw, tap = false }, B, n, arms) {
-    const { dev, buf } = this, got = this.near.pick(B, n, arms), end = new Float32Array(SLOT);
+    const { dev, buf, size: { NQ, CUR } } = this, got = this.near.pick(B, n, arms), end = new Float32Array(SLOT);
     (this.balls = got.n), (end[AT.alpha] = alpha);
     dev.queue.writeBuffer(buf[0], 0, this.uniforms(got.n)), dev.queue.writeBuffer(buf[3], 0, Float32Array.from([...q, ...qm]));
     if (got.n) dev.queue.writeBuffer(buf[7], 0, got.data);
@@ -109,9 +117,17 @@ export class GpuBreast {
     await to.mapAsync(GPUMapMode.READ, 0, size);
     const D = new Float32Array(to.getMappedRange(0, size).slice(0));
     to.unmap(), this.spare.push(to);
+    if (this.lost(D)) throw wrong("state", this.info);
     let o = back[0][1] / 4;
     const { d2, d3 } = this.src.act, [A, I] = tap ? back.splice(1, 2).map(([, s]) => D.subarray(o, (o += s / 4))) : [], [x, nn, f] = back.slice(1).map(([, s]) => D.subarray(o, (o += s / 4)));
     return { q: D.subarray(0, NQ), qm: D.subarray(NQ, 2 * NQ), x, n: nn, f: f ?? [], tap: tap ? { w: D.subarray(2 * NQ, 3 * NQ), h1: A.subarray(0, d2), h2: I.subarray(d2, d3), dq: A.subarray(d3, d3 + NQ) } : null };
+  }
+
+  lost(q) { // a state no motion leads to: a quarter of it at the ends of its range, or no number at all
+    const { C, L: { at }, NQ } = this.step;
+    let n = 0;
+    for (let i = 0; i < NQ; i++) if (!(q[i] > C[at.lo + i] && q[i] < C[at.hi + i])) n++;
+    return n > NQ / 4;
   }
 
   uniforms(balls) {

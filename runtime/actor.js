@@ -45,7 +45,7 @@ export class Actor {
     const carrier = new Carrier(pkg), only = c.moved.map(k => [...new Set([...k.L.idx, ...k.R.idx])]);
     const baked = { A, b: about.b, Ai: inv3(A), turn, meshes: c.parts.map((p, i) => { const { q, share, L } = carrier.locate(p, about, about.blend, only[i]); return { q, share, where: L, ...c.moved[i] }; }) };
     c.share = baked.meshes.map(m => m.share); // 0..1 per vertex: how far it goes with the breasts
-    if (belongs(skin, pkg)) c.host = await GpuHost.create(c.breast, skin, carrier, c.parts, baked, frame).catch(e => (console.error(e), null));
+    if (belongs(skin, pkg)) c.host = await GpuHost.create(c.breast, skin, carrier, c.parts, baked, frame).catch(e => (console.error(e), (c.fault = e), null)); // fault: why there is no contact
     c.breast.useGpu(c.host ?? null);
     c.follow();
     return c;

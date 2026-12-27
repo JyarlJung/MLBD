@@ -2,7 +2,7 @@ export const TEXT = {
   en: {
     viewer: "Viewer", empty: "Open a .glb or .vrm that was baked in the Baker, or drop it here.", whole: "Whole body", near: "Chest", hint: "Drag to look around, scroll to zoom.",
     mesh: "Mesh", torso: "Default torso", open: "Open .glb / .vrm", opening: "Opening…", moving: n => `${n} vertices move.`, bare: "This file has no MLBD shape keys yet. Bake it first.", bake: "Send it to the Baker", weights: "Open .safetensors", popup: "The browser blocked the new tab. Allow pop-ups for this page and try again.",
-    missed: "Many places of the contact missed the mesh, so contact may be off.", noGpu: "This browser has no WebGPU: the breasts move, but nothing can press them.",
+    missed: "Many places of the contact missed the mesh, so contact may be off.", noGpu: "This browser has no WebGPU: the breasts move, but nothing can press them.", wrongGpu: w => `Contact is off: this device's GPU computes it wrongly. The breasts still move. When you report this, please include: ${w}`, lostGpu: w => `Contact is off: the GPU stopped. The breasts still move. (${w})`,
     bad_format: "This file was baked with an older Baker. Bake it again.", bad_model: m => `This file was baked with another model${m ? ` (${m})` : ""}. Open its .safetensors file.`, bad_bones: "The bones this file was baked with are missing.",
     motion: "Motion", playing: "Play", rate: "Speed",
     breast: "Breast motion", on: "On", lift: "Bra lift", hold: "Holds up", press: "Presses down", lag: "Delay layer", lag_hz: "Frequency", lag_mix: "Strength",
@@ -15,7 +15,7 @@ export const TEXT = {
   ko: {
     viewer: "Viewer", empty: "Baker에서 구운 .glb나 .vrm을 열거나 여기에 끌어다 놓으세요.", whole: "전신", near: "가슴 쪽", hint: "드래그로 둘러보고 휠로 확대합니다.",
     mesh: "메시", torso: "기본 토르소", open: ".glb / .vrm 열기", opening: "여는 중…", moving: n => `정점 ${n}개가 움직입니다.`, bare: "아직 MLBD 셰이프 키가 없는 파일입니다. 먼저 구워 주세요.", bake: "Baker로 보내기", weights: ".safetensors 열기", popup: "브라우저가 새 탭을 막았습니다. 이 페이지의 팝업을 허용하고 다시 눌러 주세요.",
-    missed: "메시에 닿지 않은 곳이 많아 접촉이 부정확할 수 있습니다.", noGpu: "이 브라우저에는 WebGPU가 없어 흔들림만 나오고 눌리지는 않습니다.",
+    missed: "메시에 닿지 않은 곳이 많아 접촉이 부정확할 수 있습니다.", noGpu: "이 브라우저에는 WebGPU가 없어 흔들림만 나오고 눌리지는 않습니다.", wrongGpu: w => `이 기기의 GPU가 접촉을 잘못 계산해서 접촉을 껐습니다. 흔들림은 그대로 나옵니다. 제보하실 때 이 내용을 알려 주세요: ${w}`, lostGpu: w => `GPU 계산이 멈춰 접촉을 껐습니다. 흔들림은 그대로 나옵니다. (${w})`,
     bad_format: "이전 버전의 Baker로 구운 파일입니다. 다시 구워 주세요.", bad_model: m => `다른 모델${m ? `(${m})` : ""}로 구운 파일입니다. 그 모델의 .safetensors를 열어 주세요.`, bad_bones: "구울 때 쓴 본이 파일에 없습니다.",
     motion: "애니메이션", playing: "재생", rate: "재생 속도",
     breast: "가슴 움직임", on: "켜기", lift: "브라 받치는 힘", hold: "받쳐 주기", press: "눌러 주기", lag: "지연 층", lag_hz: "지연 진동수", lag_mix: "지연 세기",
@@ -28,7 +28,7 @@ export const TEXT = {
   ja: {
     viewer: "Viewer", empty: "Bakerでベイクした .glb か .vrm を開くか、ここにドロップしてください。", whole: "全身", near: "胸元", hint: "ドラッグで見回し、ホイールで拡大します。",
     mesh: "メッシュ", torso: "基本のトルソー", open: ".glb / .vrm を開く", opening: "読み込み中…", moving: n => `${n}個の頂点が動きます。`, bare: "MLBDのシェイプキーがまだないファイルです。先にベイクしてください。", bake: "Bakerへ送る", weights: ".safetensors を開く", popup: "ブラウザが新しいタブをブロックしました。このページのポップアップを許可して、もう一度押してください。",
-    missed: "メッシュに届かなかった接触点が多いため、接触が不正確になる可能性があります。", noGpu: "このブラウザにはWebGPUがないため、揺れだけで押すことはできません。",
+    missed: "メッシュに届かなかった接触点が多いため、接触が不正確になる可能性があります。", noGpu: "このブラウザにはWebGPUがないため、揺れだけで押すことはできません。", wrongGpu: w => `この端末のGPUが接触を正しく計算できないため、接触をオフにしました。揺れはそのまま動きます。報告の際はこの内容をお知らせください: ${w}`, lostGpu: w => `GPUの計算が止まったため、接触をオフにしました。揺れはそのまま動きます。(${w})`,
     bad_format: "古いBakerでベイクしたファイルです。もう一度ベイクしてください。", bad_model: m => `別のモデル${m ? `（${m}）` : ""}でベイクしたファイルです。そのモデルの .safetensors を開いてください。`, bad_bones: "ベイクに使ったボーンがファイルにありません。",
     motion: "アニメーション", playing: "再生", rate: "再生速度",
     breast: "胸の動き", on: "オン", lift: "ブラの支える力", hold: "支える", press: "押さえる", lag: "遅延レイヤー", lag_hz: "遅延の周波数", lag_mix: "遅延の強さ",

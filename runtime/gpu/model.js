@@ -1,6 +1,7 @@
 // A model's and a character's arrays -> what the GPU reads. Nothing here depends on the page.
-import { HALF, NQ, RUN, layouts } from "./shaders.js";
+import { RUN, layouts, sizes } from "./shaders.js";
 
+const states = run => sizes(run.a.q_off.length); // { NQ, HALF, .. } of the model
 const R3 = [0, 1, 2], HP = 128; // the places per breast where the response table was measured
 
 export function inverse(M, n) { // Gauss-Jordan with pivoting
@@ -20,21 +21,21 @@ const mul = (A, B, n) => { const C = new Float64Array(n * n); for (let i = 0; i 
 // The step's matrices and the network in one buffer; what the bra changes in it comes from held(), contactStep(), scalars()
 export class Step {
   constructor(net, run) { // the network, the model's arrays
-    const pr = net.prior, F = a => Float64Array.from(a.flat(2)), L = (this.L = layouts(net)), { at } = L, C = (this.C = new Float32Array(L.size)), q = net.q_range, r = run.a.q_range;
-    Object.assign(this, { net, run, A: F(pr.A), B: F(pr.B), S: F(pr.S) });
+    const pr = net.prior, F = a => Float64Array.from(a.flat(2)), { NQ } = states(run), L = (this.L = layouts(net, NQ)), { at } = L, C = (this.C = new Float32Array(L.size)), q = net.q_range, r = run.a.q_range;
+    Object.assign(this, { net, run, NQ, A: F(pr.A), B: F(pr.B), S: F(pr.S) });
     for (const k of ["G", "Gc", "Gv", "Q0"]) C.set(F(pr[k]), at[k]);
     for (let k = 0; k < NQ; k++) (C[at.off + k] = -run.a.q_off[k]), (C[at.lo + k] = Math.max(q[0][k], r[k])), (C[at.hi + k] = Math.min(q[1][k], r[NQ + k]));
     for (const l of L.nets) net.mlp[`${l.k}.weight`].forEach((w, i) => C.set(w, l.W + l.w * i)), C.set(net.mlp[`${l.k}.bias`], l.b);
   }
   held(level) { // q0 + P (A q0 + B q-1 + S f - q0) as three matrices
-    const { A, B, S, run: { a } } = this;
+    const { A, B, S, NQ, run: { a } } = this;
     if (level < 0) return Float32Array.from([...A, ...B, ...S]);
     const P = Float64Array.from(a.P.subarray(level * NQ * NQ, (level + 1) * NQ * NQ)), PA = mul(P, A, NQ);
     for (let i = 0; i < NQ; i++) for (let j = 0; j < NQ; j++) PA[i * NQ + j] += (i === j ? 1 : 0) - P[i * NQ + j];
     return Float32Array.from([...PA, ...mul(P, B, NQ), ...mul(P, S, NQ)]);
   }
   contactStep(level) { // what the step gives way, and its inverse (symmetric)
-    const SP = level < 0 ? this.S : mul(Float64Array.from(this.run.a.P.subarray(level * NQ * NQ, (level + 1) * NQ * NQ)), this.S, NQ);
+    const { NQ } = this, SP = level < 0 ? this.S : mul(Float64Array.from(this.run.a.P.subarray(level * NQ * NQ, (level + 1) * NQ * NQ)), this.S, NQ);
     return Float32Array.from([...SP, ...inverse(SP, NQ)]);
   }
   scalars({ level, lift, hold, press }) { return Float32Array.from(level < 0 ? [0, 0, 0, 0] : [this.run.a.bra_law[5] * lift, 1e3 * hold, 1e3 * press, 0]); } // N/m3
@@ -42,8 +43,8 @@ export class Step {
 
 // The points the bra holds (HoldBra): the lining's points are among those hung on the chest, in the same order, so one kind is enough.
 // -> { data (vec4s): 5 per point, then its rows of dx/dq for each breast that moves it, then per breast the transpose, w columns wide }
-export function braPoints({ a }) {
-  const n = a.hold_aw.length, J = a.hold_J, [pre, thick, , , toe] = a.bra_law, head = new Float32Array(20 * n), rows = [], next = [0, 0];
+export function braPoints(run) {
+  const { a } = run, { NQ, HALF } = states(run), n = a.hold_aw.length, J = a.hold_J, [pre, thick, , , toe] = a.bra_law, head = new Float32Array(20 * n), rows = [], next = [0, 0];
   if (thick < 0.5 || toe) console.warn("bra_law: a lining the shader does not have");
   let at = 5 * n, e = 0;
   for (let i = 0; i < n; i++) {
@@ -65,7 +66,7 @@ export function braPoints({ a }) {
   return { data, n, w, runs: w / 4 / RUN, jt: at, toe: a.hold_law[0], grip: a.hold_law[1] };
 }
 function normalOf(J, t) { // n with n . J = t, null when there is none
-  const d = (x, y) => { let s = 0; for (let k = 0; k < NQ; k++) s += x[k] * y[k]; return s; }, A = inverse(R3.flatMap(i => R3.map(j => d(J[i], J[j]))), 3), b = J.map(r => d(r, t)), n = R3.map(i => R3.reduce((s, j) => s + A[3 * i + j] * b[j], 0));
+  const NQ = t.length, d = (x, y) => { let s = 0; for (let k = 0; k < NQ; k++) s += x[k] * y[k]; return s; }, A = inverse(R3.flatMap(i => R3.map(j => d(J[i], J[j]))), 3), b = J.map(r => d(r, t)), n = R3.map(i => R3.reduce((s, j) => s + A[3 * i + j] * b[j], 0));
   let off = 0;
   for (let k = 0; k < NQ; k++) off += (n[0] * J[0][k] + n[1] * J[1][k] + n[2] * J[2][k] - t[k]) ** 2;
   return off < 1e-8 * d(t, t) ? n : null;
@@ -102,7 +103,7 @@ function skinVertices({ man, a: s }) {
 // rest: an entry on the standing drawn surface (cup frame). The left breast's entries first; both blocks are filled up to np with
 // empty ones (no area)
 export function points(run, skin, keys, rest, K) {
-  const e = skinVertices(skin), np = 4 * Math.ceil(Math.max(...e.count) / 4), N = 2 * np, from = [0, e.count[0]];
+  const { NQ, HALF } = states(run), e = skinVertices(skin), np = 4 * Math.ceil(Math.max(...e.count) / 4), N = 2 * np, from = [0, e.count[0]];
   const S = new ArrayBuffer(96 * N), F = new Float32Array(S), I = new Int32Array(S), inn = new Float32Array(2 * K * np), rows = [], P = new Float32Array(3 * N), arm = new Float32Array(N), inward = new Float32Array(3 * N), list = [];
   for (const s of [0, 1]) for (let i = 0; i < e.count[s]; i++) list.push({ s, p: from[s] + i, at: s * np + i });
   const D = p => e.D.subarray(3 * p, 3 * p + 3), J3 = (p, b) => Float32Array.from({ length: 3 * HALF }, (_, k) => e.J[(3 * p + ((k / HALF) | 0)) * NQ + b * HALF + (k % HALF)]), most = r => r.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
@@ -182,7 +183,7 @@ export function wayIn(r, x) {
 // bind space) }, dent: { K, idx, ids, w, B: cup frame -> bind space }, near(vertex): around(), pushed(vertex): wayIn() or null,
 // twin (or none): per vertex the first one at its place: vertices split at a seam share one normal's turn }
 export function vertices(run, keys, meshes, K) {
-  const parts = [], rows = [], put = r => { const at = size; rows.push(r), (size += r.length / 4); return at; };
+  const { HALF } = states(run), parts = [], rows = [], put = r => { const at = size; rows.push(r), (size += r.length / 4); return at; };
   let size = 0, n = 0;
   for (const [name, m] of meshes) {
     const { index } = m, nv = m.rest.length / 3, rec = new Int32Array(2 * nv).fill(-1), key = new Int32Array(2 * nv).fill(-1), moved = new Uint8Array(nv), ring = new Uint8Array(nv), set = new Int32Array(nv).fill(-1);

@@ -1,29 +1,32 @@
 // The breast on the GPU, WebGPU compute. One module, one entry point per stage; breast.js puts them in order.
-//   state     q 72 (36 per breast, left first). What is shown and what meets the colliders is X = q + off (off: constant, the network's rest)
+//   state     q NQ numbers (HALF per breast, left first), as many as the model's basis. What is shown and what meets the colliders is X = q + off (off: constant, the network's rest)
 //   step      bra force at the old state -> linear step held by the bra -> contact -> network
 //   contact   on every vertex of one skin layer laid on the drawn surface, cup frame. A point is pushed along its own inward normal D only, by the
 //             pressure of its depth in the hardest collider: a continuous function of its place, nothing to choose and nothing to remember.
 //             One linear solve per step, J = D^T dx/dq: (S^-1 + J^T k J) d = J^T f, conjugate gradients with S in front
 //   vertices  bind space: rest + J X + the local dent (+ the way out of a collider, which needs their bones); the page's own shaders skin them
 export const RUN = 16; // vec4 of the bra's forces one thread of bra2 sums
-export const NQ = 72, HALF = 36, SLOT = 256; // SLOT: floats per step in the step buffer
+export const SLOT = 256; // floats per step in the step buffer
 // a step's slot: D 9, c 3, dg 3, alpha (drawing) | 16 the network's own inputs (105) | 124 the clavicles' turns (18) | 144 the same a step before | 164 how much of bra 0, 1 is worn
 export const AT = { alpha: 15, net: 16, turn: 124, before: 144, worn: 164 };
-// the state buffer: q, q-1, w (the step so far) in a row for the network, X
-const Q0 = 0, QM = NQ, W0 = 2 * NQ, X0 = 3 * NQ, CG = 4; // CG: steps of the contact's conjugate gradients
-export const CUR = 4 * NQ, QSIZE = CUR + 4;
-const ROWS = HALF + 1, TRI = (ROWS * (ROWS + 1)) / 2 - 1;
-export const GRAM = 2 * TRI + HALF * HALF;
+const CG = 4; // steps of the contact's conjugate gradients
+// Everything that follows from a model's number of states (the shaders are written for it when the model is opened)
+export function sizes(NQ) {
+  if (!NQ || NQ % 8) throw new Error(`${NQ} states: a breast needs a multiple of 4`); // they are read four at a time
+  const HALF = NQ / 2, ROWS = HALF + 1, TRI = (ROWS * (ROWS + 1)) / 2 - 1, CUR = 4 * NQ;
+  return { NQ, HALF, ROWS, TRI, GRAM: 2 * TRI + HALF * HALF, Q0: 0, QM: NQ, W0: 2 * NQ, X0: 3 * NQ, CUR, QSIZE: CUR + 4 }; // the state buffer: q, q-1, w (the step so far) in a row for the network, X
+}
 
 // Every long sum reads four numbers at a time (the ...4 names are the same buffers as vec4): the loops mostly wait for memory
-export const layouts = net => { // w: a layer's row, filled up to a multiple of 4. held: { A, B, S } per bra, contact: { S, S^-1 }
+export const layouts = (net, NQ) => { // w: a layer's row, filled up to a multiple of 4. held: { A, B, S } per bra, contact: { S, S^-1 }
   const at = {}, take = (() => { let o = 0; return n => { const a = o; o += n; return a; }; })();
   for (const [k, n] of [["held", 6 * NQ * NQ], ["Sc", NQ * NQ], ["Sci", NQ * NQ], ["bra", 8], ["G", 9 * NQ], ["Gc", 3 * NQ], ["Gv", 3 * NQ], ["Q0", NQ], ["off", NQ], ["lo", NQ], ["hi", NQ]]) at[k] = take(n);
   const nets = ["0", "2", "4"].map(k => { const W = net.mlp[`${k}.weight`], r = W.length, c = W[0].length, w = 4 * Math.ceil(c / 4); return { k, r, c, w, W: take(r * w), b: take(r) }; });
-  return { at, nets, size: take(0) };
+  return { at, nets, size: take(0), NQ };
 };
 
-export function wgsl({ at, nets }, { cols, both, lk, bra, inAt, N, np }) { // cols: columns per breast, both: the first ones, points of both breasts; lk: local shape keys per breast; inAt: the keys' share of each point's force (vec4)
+export function wgsl({ at, nets, NQ }, { cols, both, lk, bra, inAt, N, np }) { // cols: columns per breast, both: the first ones, points of both breasts; lk: local shape keys per breast; inAt: the keys' share of each point's force (vec4)
+  const { HALF, ROWS, TRI, GRAM, Q0, QM, W0, X0, CUR } = sizes(NQ);
   const [d1, d2, d3] = nets, act = { d1: 0, d2: d1.r, d3: d1.r + d2.r, size: d1.r + d2.r + d3.r }, H4 = HALF / 4;
   const layer = (name, l, sum, out, elu) => `
 @compute @workgroup_size(64) fn ${name}(@builtin(global_invocation_id) g:vec3u){
@@ -32,7 +35,7 @@ export function wgsl({ at, nets }, { cols, both, lk, bra, inAt, N, np }) { // co
   A[${out}u+i]=${elu ? "select(exp(v)-1.,v,v>=0.)" : "v"};}`;
   const from = (a, l) => `for(var j=0u;j<${l.w / 4}u;j++){v+=dot(C4[o+j],I4[${a / 4}u+j]);}`; // I4: the layer before, in the other one of two buffers
   const four = a => `vec4f(${a}[4u*k],${a}[4u*k+1u],${a}[4u*k+2u],${a}[4u*k+3u])`; // of an array the threads wrote one number each to
-  return { act, code: `
+  return { act, code: linked(`
 struct U{n:u32,balls:u32,push:f32,low:f32,cup:array<vec4f,3>,back:array<vec4f,3>}; // cup: world -> cup frame, back: its directions -> world
 struct Pt{y:vec3f,area:f32,away:vec3f,room:f32,joint:vec4u,weight:vec4f,col:vec2i,jd:vec2i,jx:vec2i,give:f32,arm:f32};
 struct Vtx{rest:vec3f,joint:vec4u,weight:vec4f,rec:vec2i,key:vec2i,dir:vec3f,under:f32,away:vec3f,room:f32,by:vec4u,part:vec4f,arm:f32,take:f32}; // by, part: the contact's entries around it, their share / area
@@ -66,8 +69,10 @@ struct Vtx{rest:vec3f,joint:vec4u,weight:vec4f,rec:vec2i,key:vec2i,dir:vec3f,und
 @group(0)@binding(23) var<storage,read> N4:array<vec4f>; // of the bra's points: model.js braPoints: 5 each | dx/dq | its transpose per breast
 @group(0)@binding(26) var<storage,read_write> F:array<f32>;
 @group(0)@binding(26) var<storage,read_write> F4:array<vec4f>;
+@group(0)@binding(30) var<storage,read_write> chain:atomic<u32>; // see linked()
 const N=${N}u;const NQ=${NQ}u;const NR=${NQ / 4}u;const NC=${cols}u;const TOE=800.;
 const q0=${Q0}u;const qm=${QM}u;const w0=${W0}u;const X0=${X0}u;const cur=${CUR}u;
+fn good(v:f32)->bool{return (bitcast<u32>(v)&0x7fffffffu)<0x7f000000u;} // neither NaN nor huge, by its bits: a compiler may take v==v for true
 fn slot()->u32{return min(u32(Q[cur]),7u)*${SLOT}u;}
 fn slot4()->u32{return min(u32(Q4[cur/4u].x),7u)*${SLOT / 4}u;}
 
@@ -109,7 +114,8 @@ var<workgroup> f_:array<f32,${NQ}>;var<workgroup> g_:array<f32,${NQ}>;var<workgr
     for(var k=0u;k<NR;k++){x+=dot(C4[o+k],${four("g_")})+dot(C4[o+${(NQ * NQ) / 4}u+k],${four("h_")})+dot(C4[o+${(2 * NQ * NQ) / 4}u+k],${four("f_")});}v+=on[b]*x;}
   Q[w0+i]=v;Q[X0+i]=v+C4[${at.off / 4}u+d][c];}
 @compute @workgroup_size(${NQ}) fn fin(@builtin(local_invocation_index) i:u32){
-  let v=clamp(Q[w0+i]+A[${act.d3}u+i],C4[${at.lo / 4}u+i/4u][i%4u],C4[${at.hi / 4}u+i/4u][i%4u]);Q[qm+i]=Q[q0+i];Q[q0+i]=v;if(i==0u){Q[cur]+=1.;}}
+  let n=Q[w0+i]+A[${act.d3}u+i];let v=select(Q[q0+i],clamp(n,C4[${at.lo / 4}u+i/4u][i%4u],C4[${at.hi / 4}u+i/4u][i%4u]),good(n)); // clamp() would make a limit of a NaN
+  Q[qm+i]=Q[q0+i];Q[q0+i]=v;if(i==0u){Q[cur]+=1.;}}
 @compute @workgroup_size(${NQ}) fn show(@builtin(local_invocation_index) i:u32){let a=T[slot()+${AT.alpha}u];Q[X0+i]=mix(Q[qm+i],Q[q0+i],a)+C4[${at.off / 4}u+i/4u][i%4u];}
 
 // ---- contact ----
@@ -129,9 +135,9 @@ fn press(p:u32)->vec2f{ // the force on the point along D and its slope, of the 
   for(var j=0u;j<u.balls;j++){let d=min(-dist(j,x),most);if(d<=0.){continue;}let e=ball[4u*j+3u];let w=select(1.,Pts[p].arm,e.w>0.);let l=w*law(d,e.z,Pts[p].give*w);if(l.x>f.x){f=l;}}
   return Pts[p].area*f;}
 @compute @workgroup_size(64) fn contact(@builtin(global_invocation_id) g:vec3u){ // a column of G per point: sqrt(slope) J, and force / sqrt(slope) under it
-  let p=g.x;let f=press(p);let w=sqrt(f.y);
+  let p=g.x;let f=press(p);let on=f.y>1e-12;let y=sqrt(max(f.y,1e-12));let w=select(0.,y,on); // no sqrt(0), no 0/0, not even one that is thrown away
   for(var s=0u;s<2u;s++){if(Pts[p].col[s]<0){continue;}let b=s*${ROWS}u*NC+u32(Pts[p].col[s]);let o=u32(Pts[p].jd[s]);
-    for(var i=0u;i<${H4}u;i++){let x=w*K4[o+i];let q=b+4u*i*NC;G[q]=x.x;G[q+NC]=x.y;G[q+2u*NC]=x.z;G[q+3u*NC]=x.w;}G[b+${HALF}u*NC]=select(0.,f.x/w,w>0.);}}
+    for(var i=0u;i<${H4}u;i++){let x=w*K4[o+i];let q=b+4u*i*NC;G[q]=x.x;G[q+NC]=x.y;G[q+2u*NC]=x.z;G[q+3u*NC]=x.w;}G[b+${HALF}u*NC]=select(0.,f.x/y,on);}}
 // The matrix and the right side: the sums within a breast, then across (the first ${both} columns: points both breasts carry)
 @compute @workgroup_size(64) fn gram(@builtin(global_invocation_id) g:vec3u){
   var e=g.x;if(e>=${GRAM}u){return;}var s=0.;
@@ -141,17 +147,19 @@ fn press(p:u32)->vec2f{ // the force on the point along D and its slope, of the 
   let p=(b*${ROWS}u+i)*NC/4u;let q=(b*${ROWS}u+j)*NC/4u;for(var k=0u;k<NC/4u;k++){s+=dot(G4[p+k],G4[q+k]);}
   let y=b*${HALF}u+j;if(i<${HALF}u){let x=b*${HALF}u+i;s+=C4[${at.Sci / 4}u+x*NR+y/4u][y%4u];H[x*NQ+y]=s;H[y*NQ+x]=s;}
   else{H[NQ*NQ+y]=s;}}
-var<workgroup> r_:array<f32,${NQ}>;var<workgroup> z_:array<f32,${NQ}>;var<workgroup> p_:array<f32,${NQ}>;var<workgroup> a_:array<f32,${NQ}>;
-fn pre(t:u32)->f32{var s=0.;for(var k=0u;k<NR;k++){s+=dot(C4[${at.Sc / 4}u+t*NR+k],${four("r_")});}return s;}
-@compute @workgroup_size(${NQ}) fn solve(@builtin(local_invocation_index) t:u32){
-  r_[t]=H4[${(NQ * NQ) / 4}u+t/4u][t%4u];workgroupBarrier();var s=pre(t);z_[t]=s;p_[t]=s;workgroupBarrier();
-  var rz=0.;for(var j=0u;j<NQ;j++){rz+=r_[j]*z_[j];}var x=0.;
+// In one thread with its own vectors: threads that pass numbers on through workgroup memory are one more thing a phone's driver can get wrong
+alias Vq=array<vec4f,${NQ / 4}>;
+fn give(p:ptr<function,Vq>)->Vq{var o:Vq;for(var t=0u;t<NQ;t++){var s=0.;for(var k=0u;k<NR;k++){s+=dot(C4[${at.Sc / 4}u+t*NR+k],(*p)[k]);}o[t/4u][t%4u]=s;}return o;}
+fn resist(p:ptr<function,Vq>)->Vq{var o:Vq;for(var t=0u;t<NQ;t++){var s=0.;for(var k=0u;k<NR;k++){s+=dot(H4[t*NR+k],(*p)[k]);}o[t/4u][t%4u]=s;}return o;}
+fn along(a:ptr<function,Vq>,b:ptr<function,Vq>)->f32{var s=0.;for(var k=0u;k<NR;k++){s+=dot((*a)[k],(*b)[k]);}return s;}
+@compute @workgroup_size(1) fn solve(@builtin(global_invocation_id) g:vec3u){
+  var x:Vq;var r:Vq;for(var k=0u;k<NR;k++){r[k]=H4[${(NQ * NQ) / 4}u+k];}
+  var z=give(&r);var p=z;var rz=along(&r,&z);
   for(var it=0u;it<${CG}u;it++){
-    s=0.;for(var k=0u;k<NR;k++){s+=dot(H4[t*NR+k],${four("p_")});}a_[t]=s;workgroupBarrier();
-    var pa=0.;for(var j=0u;j<NQ;j++){pa+=p_[j]*a_[j];}let al=rz/max(pa,1e-30);x+=al*p_[t];if(it==${CG - 1}u){break;}r_[t]-=al*s;workgroupBarrier();
-    s=pre(t);z_[t]=s;workgroupBarrier();
-    var n=0.;for(var j=0u;j<NQ;j++){n+=r_[j]*z_[j];}let b=n/max(rz,1e-30);rz=n;workgroupBarrier();p_[t]=s+b*p_[t];workgroupBarrier();}
-  Q[w0+t]+=x;}
+    var a=resist(&p);let al=rz/max(along(&p,&a),1e-30);
+    for(var k=0u;k<NR;k++){x[k]+=al*p[k];r[k]-=al*a[k];}if(it==${CG - 1}u){break;}
+    z=give(&r);let n=along(&r,&z);let b=n/max(rz,1e-30);rz=n;for(var k=0u;k<NR;k++){p[k]=z[k]+b*p[k];}}
+  for(var t=0u;t<NQ;t++){let v=x[t/4u][t%4u];if(good(v)){Q[w0+t]+=v;}}}
 
 // ---- the local dent: the points' forces at the shown state -> the amounts of the local shape keys ----
 const LK=${lk}u;const LQ=${lk / 4}u;
@@ -189,5 +197,9 @@ fn blend(v:u32)->M34{var m:M34;let j=V[v].joint;let w=V[v].weight;for(var k=0u;k
   if(adj[v]<adj[v+1u]){let x=B[v].xyz;var s=vec3f(0);for(var k=adj[v];k<adj[v+1u];k+=2u){s+=cross(B[adj[k]].xyz-x,B[adj[k+1u]].xyz-x);}
     let b=normalize(s+vec3f(1e-20));let a=nrm[2u*v].xyz;let c=cross(a,b);let d=dot(a,b);o=o*d+cross(c,o)+c*dot(c,o)/(1.+max(d,-.999));}
   oN[v]=vec4f(o,0);}
-` };
+`) };
 }
+
+// Every stage writes to one and the same buffer, so that each has to wait for the one before because of a write. Where nothing but a read
+// comes before a write, drivers of the Adreno 8xx go on without waiting (github.com/google-ai-edge/LiteRT/issues/8065)
+const linked = code => code.replace(/@compute @workgroup_size\(\d+\) fn \w+\(@builtin\(\w+\) (\w+):(vec3u|u32)\)\{/g, (head, i, type) => `${head}if(${i}${type === "u32" ? "" : ".x"}==0u){atomicAdd(&chain,1u);}`);
