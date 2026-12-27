@@ -1,0 +1,1 @@
+[{"file": "mlbd-v0.2", "name": "MLBD v0.2", "check": [0.003775163786485791, -0.02843300625681877, 7.357506547123194e-06, -0.003089774399995804], "size": null, "torso": {"high": "torso-high.glb", "low": "torso.glb", "baked": "torso-high-baked.glb"}}]

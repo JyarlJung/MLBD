@@ -4,6 +4,7 @@ import { check, choice, language, slider } from "../page/ui.js";
 import { Actor, openCharacter } from "../runtime/actor.js";
 import { braSettings } from "../runtime/breast.js";
 import { readSkin } from "../runtime/gpu.js";
+import { modelOf, readModels } from "../runtime/models.js";
 import { put, take } from "../runtime/handoff.js";
 import { readPackage } from "../runtime/package.js";
 import { Touch } from "../runtime/touch.js";
@@ -18,10 +19,9 @@ import { readSets } from "./src/sets.js";
 import { Shading, readShaders } from "./src/shading.js";
 import { TEXT } from "./text.js";
 
-const MODEL = "mlbd-v0.2", WEIGHTS = `../weights/${MODEL}.safetensors`; // in weights/: MODEL.safetensors and MODEL.gpu.json, .gpu.bin
 const $ = id => document.getElementById(id), L = language(TEXT, words), { t } = L;
 const LAG = { on: true, hz: 2.5, zeta: 0.5, trav: 1, mix: 0.5, axes: [1, 0, 0], rotAxes: [0, 0, 0] }, KEY = "mlbd-animation", SHADER = "mlbd-shader"; // LAG: DelayLayer.p
-const S = { playing: true, time: 0, rate: 1, tool: "none", bra: braSettings(), lag: { ...LAG }, lagView: { on: false, times: 3, open: false }, finger: { sizeMm: 25, depthMm: 30, stiff: 5e5 }, on: true, net: true, note: null,
+const S = { torsos: [], torso: null, playing: true, time: 0, rate: 1, tool: "none", bra: braSettings(), lag: { ...LAG }, lagView: { on: false, times: 3, open: false }, finger: { sizeMm: 25, depthMm: 30, stiff: 5e5 }, on: true, net: true, note: null,
   sets: [], set: null, find: "", at: "", mine: null, clips: [], clip: null, clipNote: null, fixes: new Map(),
   shaders: [], shader: "", shading: null, shaderNote: null }; // at: the playing file's address, "mine" (the opened file) or "" (the pose at rest)
 
@@ -34,13 +34,19 @@ sun.position.set(-0.7, 0.9, 1), camera.add(sun, sun.target), scene.add(camera, n
 orbit.enableDamping = true;
 
 const get = async (url, type = "arrayBuffer") => { const r = await fetch(url); if (!r.ok) throw new Error(`${url} ${r.status}`); return r[type](); };
-const model = { pkg: get(WEIGHTS).then(readPackage), skin: readSkin(WEIGHTS).catch(e => (console.error(e), null)) }; // the built-in one
+const models = readModels(), loaded = new Map();
+async function builtin(about) { // the built-in model the file was baked with, else the usual one -> { pkg, skin }, each read once
+  const list = await models, { url } = modelOf(list, about) ?? list[0];
+  if (!loaded.has(url)) loaded.set(url, { pkg: get(url).then(readPackage), skin: readSkin(url).catch(e => (console.error(e), null)) });
+  const { pkg, skin } = loaded.get(url);
+  try { return { pkg: await pkg, skin: await skin }; } catch (e) { loaded.delete(url); throw e; }
+}
 
 // ---- a file ----
 let turn = 0; // which opening is the last one
-async function open(buffer, name, pkg = null) {
+async function open(buffer, name, pkg = null, torso = null) { // torso: of S.torsos, where it is that one's
   const own = ++turn;
-  close(), Object.assign(S, { name, buffer, time: 0 }), say(() => t("opening"));
+  close(), Object.assign(S, { name, buffer, torso, time: 0 }), say(() => t("opening"));
   try {
     const opened = await openCharacter(buffer), { character, about } = opened;
     if (own !== turn) return;
@@ -51,8 +57,9 @@ async function open(buffer, name, pkg = null) {
     if (own !== turn) return;
     act();
     if (!about) return say(() => t("bare")), ($("bake").hidden = false), void shade();
-    pkg ??= await model.pkg;
-    const actor = await Actor.create(opened, pkg, await model.skin, S.bra);
+    const known = await builtin(about).catch(e => { if (pkg) return { skin: null }; throw e; });
+    pkg ??= known.pkg;
+    const actor = await Actor.create(opened, pkg, known.skin, S.bra);
     if (own !== turn) return actor.dispose();
     Object.assign(S, { actor, frame: actor.frame }), Object.assign(S.bra, pkg.man.bra.worn), Object.assign(actor.breast.lag.p, S.lag);
     S.hand = new Touch(actor.parts.map((p, i) => ({ position: Float32Array.from(p.p), normal: chestNormals(p), index: p.triangles, share: actor.share[i] })), S.finger);
@@ -78,9 +85,13 @@ function chestNormals({ source: { geometry: { attributes: { normal: n } } }, bac
   for (let i = 0; i < n.count; i++) { const M = back(i), x = n.getX(i), y = n.getY(i), z = n.getZ(i); v.set(...[0, 1, 2].map(c => M[0][c] * x + M[1][c] * y + M[2][c] * z)).normalize().toArray(out, 3 * i); }
   return out;
 }
+async function torso(m) { // the baked body that comes with a model, to look at without a file of one's own
+  const own = turn, { baked } = m.torso;
+  try { const b = await get(`../models/${baked}`); if (own === turn) await open(b, baked, null, m); } catch (e) { console.error(e), own === turn && say(() => `${baked}: ${e.message}`, true); }
+}
 const file = (id, then) => $(id).addEventListener("change", async () => { const f = $(id).files[0]; if (f) await then(f); $(id).value = ""; });
 file("file", async f => open(await f.arrayBuffer(), f.name));
-file("pkg", async f => { try { open(S.buffer, S.name, readPackage(await f.arrayBuffer())); } catch (e) { say(() => `${f.name}: ${e.message}`, true); } });
+file("pkg", async f => { try { open(S.buffer, S.name, readPackage(await f.arrayBuffer()), S.torso); } catch (e) { say(() => `${f.name}: ${e.message}`, true); } });
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", async e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f && /\.vrma$/i.test(f.name)) mine(f); else if (f && /\.(glb|vrm)$/i.test(f.name)) open(await f.arrayBuffer(), f.name); });
 $("bake").addEventListener("click", async () => {
@@ -219,7 +230,12 @@ function panel() {
   const { actor, bra, lag } = S, there = { file: !!S.character, breast: !!actor };
   if (S.tool !== "none" && actor && !actor.contact) S.tool = "none";
   document.querySelectorAll("[data-on]").forEach(e => (e.hidden = !there[e.dataset.on])), ($("empty").hidden = !!S.name);
-  $("fileName").textContent = S.name || t("open"), $("fileName").parentElement.classList.toggle("on", !!S.name);
+  const own = S.torso ? null : S.name;
+  $("fileName").textContent = own || t("open"), $("fileName").parentElement.classList.toggle("on", !!own);
+  $("torsos").replaceChildren(...S.torsos.map(m => {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: m.size ? `${t("torso")} (${t(m.size)})` : t("torso"), ariaPressed: `${S.torso === m}` });
+    return b.addEventListener("click", () => torso(m)), b;
+  }));
   ($("note").textContent = S.note?.() ?? ""), $("note").classList.toggle("bad", S.bad);
   ["whole", "near"].forEach(k => ($(k).hidden = !S.character));
   picker();
@@ -309,6 +325,7 @@ readSets().then(sets => { // the last one played, or the first that sounds like 
   const files = sets.flatMap(s => s.files), last = localStorage.getItem(KEY), f = last === "" ? null : files.find(f => f.url === last) ?? files.find(f => /idle_?loop/i.test(f.name)) ?? files.find(f => /idle|stand/i.test(f.name)) ?? files[0];
   if (f && !S.at) (S.set = sets.find(s => s.files.includes(f))), play(f.url); else panel();
 });
+models.then(list => ((S.torsos = list.filter(m => m.torso?.baked)), panel())).catch(e => console.error(e));
 S.shaders = await readShaders();
 if (S.shaders.some(s => s.url === localStorage.getItem(SHADER))) S.shader = localStorage.getItem(SHADER);
 panel();
