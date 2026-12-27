@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { check, choice, language, slider } from "../page/ui.js";
+import { check, choice, language, radios as radiosOf, slider } from "../page/ui.js";
 import { Actor, openCharacter } from "../runtime/actor.js";
 import { braSettings } from "../runtime/breast.js";
 import { readSkin } from "../runtime/gpu.js";
@@ -13,7 +13,7 @@ import { MAIN, readHumanoid } from "./src/humanoid.js";
 import { LagView } from "./src/lagview.js";
 import { nearestLayers } from "./src/layers.js";
 import { NetView } from "./src/netview.js";
-import { DEEPEST, Plate } from "./src/plate.js";
+import { Plate } from "./src/plate.js";
 import { Retarget } from "./src/retarget.js";
 import { readSets } from "./src/sets.js";
 import { Shading, readShaders } from "./src/shading.js";
@@ -63,7 +63,7 @@ async function open(buffer, name, pkg = null, torso = null) { // torso: of S.tor
     if (own !== turn) return actor.dispose();
     Object.assign(S, { actor, frame: actor.frame }), Object.assign(S.bra, pkg.man.bra.worn), Object.assign(actor.breast.lag.p, S.lag);
     S.hand = new Touch(actor.parts.map((p, i) => ({ position: Float32Array.from(p.p), normal: chestNormals(p), index: p.triangles, share: actor.share[i] })), S.finger);
-    lagView.on(S.hand.parts), actor.chest.add(S.hand.mesh, plate.mesh, lagView.lines), scene.add(actor.chest), actor.enable(S.on);
+    plate.size(actor.breast.pkg.man.touch ?? 1), lagView.on(S.hand.parts), actor.chest.add(S.hand.mesh, plate.mesh, lagView.lines), scene.add(actor.chest), actor.enable(S.on);
     actor.breast.colliders = () => { if (S.tool === "wall") plate.collide(actor.breast, actor.turn, S.finger.stiff); if (S.tool === "touch") S.hand.collide(actor.breast); };
     await shade();
     if (own !== turn) return;
@@ -204,7 +204,7 @@ canvas.addEventListener("pointerdown", e => {
   (orbit.enabled = false), canvas.setPointerCapture(e.pointerId);
 }, true);
 canvas.addEventListener("pointermove", e => {
-  if (pull) return (plate.depthMm = Math.round(Math.min(Math.max(pull.from + (e.clientX - pull.at[0]) * pull.per[0] + (e.clientY - pull.at[1]) * pull.per[1], 0), DEEPEST))), void depth();
+  if (pull) return (plate.depthMm = Math.round(Math.min(Math.max(pull.from + (e.clientX - pull.at[0]) * pull.per[0] + (e.clientY - pull.at[1]) * pull.per[1], 0), plate.deepest))), void depth();
   if (S.tool === "touch" && S.hand && (S.hand.held || !e.buttons)) point(e), S.hand.aim(ray.ray, S.actor.chest.matrixWorld);
   if (!e.buttons) canvas.style.cursor = onPlate(e) ? "grab" : "";
 });
@@ -213,16 +213,10 @@ for (const n of ["pointerup", "pointercancel"]) canvas.addEventListener(n, () =>
 // ---- the panel ----
 const trouble = e => (e.kind === "gpu" ? t("wrongGpu", `${e.gpu} / ${e.stage}`) : t("lostGpu", e.message)); // why the contact is off
 function say(note, bad = false) { (S.note = note), (S.bad = bad), panel(); }
-function radios(id, names, now, set, off = () => false) {
-  $(id).replaceChildren(...names.map(n => {
-    const l = document.createElement("label"), i = Object.assign(document.createElement("input"), { type: "radio", name: id, value: n, checked: n === now, disabled: off(n) });
-    i.addEventListener("change", () => set(n));
-    return l.append(i, Object.assign(document.createElement("span"), { textContent: t(`${id}_${n}`) })), l;
-  }));
-}
+const radios = (id, names, now, set, off = () => false) => radiosOf($(id), id, names.map(n => [n, t(`${id}_${n}`), off(n)]), now, set);
 function restart() { (S.time = 0), S.actor?.breast.reset(); }
 function pick(tool) { (S.tool = tool), plate.stop(), S.hand?.stop(), panel(); }
-function depth() { $("depth").replaceChildren(...(S.tool === "wall" ? [slider(t("depth"), [0, DEEPEST, 1], plate.depthMm, v => (plate.depthMm = v), v => `${v} mm`)] : [])); }
+function depth() { $("depth").replaceChildren(...(S.tool === "wall" ? [slider(t("depth"), [0, plate.deepest, 1], plate.depthMm, v => (plate.depthMm = v), v => `${v} mm`)] : [])); }
 const thick = v => (v < 1e6 ? `${Math.round(v / 1e3)} kPa/m` : `${(v / 1e6).toFixed(1)} MPa/m`);
 function press() { // on a log scale: the slider holds the power of ten
   $("press").replaceChildren(...(S.tool === "none" ? [] : [slider(t("stiff"), [4.6, 6.7, 0.02], Math.log10(S.finger.stiff), v => (S.finger.stiff = 10 ** v), v => thick(10 ** v))]));
@@ -234,7 +228,7 @@ function panel() {
   const own = S.torso ? null : S.name;
   $("fileName").textContent = own || t("open"), $("fileName").parentElement.classList.toggle("on", !!own);
   $("torsos").replaceChildren(...S.torsos.map(m => {
-    const b = Object.assign(document.createElement("button"), { type: "button", textContent: m.size ? `${t("torso")} (${t(m.size)})` : t("torso"), ariaPressed: `${S.torso === m}` });
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: t("torso"), ariaPressed: `${S.torso === m}` });
     return b.addEventListener("click", () => torso(m)), b;
   }));
   ($("note").textContent = S.note?.() ?? ""), $("note").classList.toggle("bad", S.bad);

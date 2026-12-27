@@ -1,25 +1,25 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { check, language, mm, slider } from "../page/ui.js";
+import { check, language, mm, radios, slider } from "../page/ui.js";
 import { Breast, braSettings } from "../runtime/breast.js";
 import { BLEND, placement, upright } from "../runtime/carrier.js";
 import { readCharacter } from "../runtime/character.js";
-import { FORMAT, addShapeKeys } from "../runtime/file.js";
 import { put, take } from "../runtime/handoff.js";
+import { readModels } from "../runtime/models.js";
 import { Normals } from "../runtime/normals.js";
 import { readPackage } from "../runtime/package.js";
 import { Baker, FIT, autoFit, toFit } from "./src/bake.js";
+import { exported } from "./src/export.js";
 import { readFit, writeFit } from "./src/fit.js";
 import { Flat } from "./src/flat.js";
 import { Ribs } from "./src/ribs.js";
 import { Skeleton } from "./src/skeleton.js";
 import { TEXT } from "./text.js";
 
-const MODEL = "mlbd-v0.2"; // in weights/
-const DEFAULT = { torso: { high: "../models/torso-high.glb", low: "../models/torso.glb" }, weights: `../weights/${MODEL}.safetensors` };
+const MODELS = await readModels(); // the first is the usual one
 const BONES = ["chest", "left", "right"], $ = id => document.getElementById(id);
 const COLOR = { chest: "#e09a2b", left: "#3b8de0", right: "#35a565" };
-const S = { step: 1, fit: { ...FIT }, blend: { ...BLEND }, bra: braSettings(), show: { ribs: true, tissue: true, bones: true } };
+const S = { step: 1, fit: { ...FIT }, blend: { ...BLEND }, bra: braSettings(), body: { model: MODELS[0], poly: "high" }, show: { ribs: true, tissue: true, bones: true } };
 const L = language(TEXT, words), { t } = L;
 
 // ---- scene ----
@@ -53,7 +53,8 @@ function material({ source: { material: own } }) {
 
 // ---- 1 mesh ----
 async function openMesh(buffer, name, torso = null) {
-  const char = await readCharacter(buffer), kept = torso && S.torso && S.tuned ? { fit: { ...S.fit }, exact: S.exact } : null; // the two torsos are the same body
+  if (!torso) S.body = { ...S.body }; // a torso still on its way does not take its place
+  const char = await readCharacter(buffer), kept = torso && S.torso?.model === torso.model && S.tuned ? { fit: { ...S.fit }, exact: S.exact } : null; // the two torsos are the same body
   stop();
   Object.assign(S, { char, bones: { ...char.guess }, fit: { ...FIT }, exact: null, blend: kept ? S.blend : { ...BLEND }, torso });
   pick();
@@ -65,6 +66,7 @@ async function openMesh(buffer, name, torso = null) {
   pose0(), fitted();
   if (kept) Object.assign(S, kept, { tuned: true }), sliders(), refresh();
   go(1), look(false);
+  await suit();
 }
 
 function pick() { // the meshes that hang on the three bones get the shape keys: a vertex carried by them for half or more
@@ -134,11 +136,11 @@ function glide(dt) { // the camera on its way to a new place
 for (const n of ["pointerdown", "wheel"]) canvas.addEventListener(n, () => (S.view = null), { capture: true, passive: true });
 
 // ---- 2 bones and placement ----
-for (const k of BONES) $(k).addEventListener("change", () => { if (S.char) (S.bones[k] = S.char.bones[$(k).value] ?? null), pick(), pose0(), fitted(); });
-function fitted(auto = false) { // the base body's placement, on every mesh; auto: one from the mesh's own shape
+for (const k of BONES) $(k).addEventListener("change", () => { if (S.char) (S.bones[k] = S.char.bones[$(k).value] ?? null), pick(), pose0(), fitted(), suit(); });
+function fitted(auto = false) { // the model's own body's placement, on every mesh; auto: one from the mesh's own shape
   (S.tuned = auto), (S.exact = null);
   if (!S.placed || !S.baker) return;
-  const r = auto ? autoFit(S.baker, S.parts) : { fit: { ...FIT, ...S.pkg.man.torso } };
+  const r = auto || (S.torso && S.torso.model !== S.model) ? autoFit(S.baker, S.parts) : { fit: { ...FIT, ...S.pkg.man.torso } };
   if (r) S.fit = r.fit;
   sliders(), say(4, ""), say(2, r ? "" : () => t("fitFail"), true), refresh();
 }
@@ -160,12 +162,11 @@ function openFit(buffer, name) {
   } catch (e) { say(2, () => (e.message === "bone" ? t("fitBone", name, e.bone) : `${name}: ${e.message === "file" ? t("fitBad") : e.message}`), true); }
 }
 // ---- 3 weights ----
-function openPackage(buffer, name) {
+function openPackage(buffer, name, model = null) { // model: of MODELS, or a file's name
   const pkg = readPackage(buffer);
   stop();
-  (S.file = name), (S.pkg = pkg), (S.baker = new Baker(pkg)), Object.assign(S.bra, pkg.man.bra.worn);
+  (S.file = name), (S.model = model), (S.pkg = pkg), (S.baker = new Baker(pkg)), Object.assign(S.bra, pkg.man.bra.worn);
   $("pkgNote").textContent = "", info(buffer.byteLength);
-  if (!name) $("builtin").textContent = pkg.man.name;
   const o = S.baker.outline, few = [];
   for (let i = 0; i < o.length; i++) few.push(o[i]);
   ribs.set(pkg);
@@ -220,31 +221,19 @@ function stop() { // back to the rest pose, without a model
 }
 
 const kind = () => (/\.vrm$/i.test(S.name ?? "") ? ".vrm" : ".glb");
-function exported() { // the opened file with the shape keys, in every mesh's own space
-  const { meshes, A, b, turn } = S.baked, { bones, char, pkg: { man } } = S, keys = Array.from({ length: man.modes }, (_, i) => `jiggle_${String(i + 1).padStart(2, "0")}`);
-  const unit = keys.map(() => 0); // the runtime's coefficient * unit = the key's value: at 1 the point that moves most moves 10 mm
-  for (const { idx, delta: d } of meshes.flatMap(m => [m.L, m.R])) for (let i = 0; i < d.length; i += 3) { const k = Math.floor(i / 3 / idx.length); unit[k] = Math.max(unit[k], Math.hypot(d[i], d[i + 1], d[i + 2]) / 0.01); }
-  const own = ({ idx, delta: d }, { back }) => { // chest frame -> the mesh's space, per unit of the key
-    const M = Array.from(idx, back), n = idx.length, out = new Float32Array(d.length);
-    for (let i = 0; i < d.length / 3; i++) for (let c = 0, m = M[i % n], u = unit[Math.floor(i / n)] || 1; c < 3; c++) out[3 * i + c] = (m[c][0] * d[3 * i] + m[c][1] * d[3 * i + 1] + m[c][2] * d[3 * i + 2]) / u;
-    return { idx, delta: out };
-  };
-  const { license, name } = man, sits = { A, b, turn: { A: turn.A, b: turn.b }, blend: S.baked.blend };
-  const about = { format: FORMAT, model: name, license, check: Array.from(S.pkg.a.q_off.subarray(0, 4)), unit, bones: Object.fromEntries(BONES.map(k => [k, bones[k].userData.name ?? bones[k].name])), ...sits }; // runtime/file.js
-  return addShapeKeys(char.file, meshes.map((m, i) => ({ ...char.number(S.parts[i].source), share: m.share, L: own(m.L, S.parts[i]), R: own(m.R, S.parts[i]) })), keys, about);
-}
-const called = ending => `${(S.name ?? DEFAULT.torso[S.torso].split("/").at(-1)).replace(/\.\w+$/, "")}_${ending}`; // after the mesh
+const keyed = () => exported(S.char, S.parts, S.baked, S.pkg, Object.fromEntries(BONES.map(k => [k, S.bones[k]])));
+const called = ending => `${(S.name ?? S.torso.file).replace(/\.\w+$/, "")}_${ending}`; // after the mesh
 function download(data, ending) {
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(data instanceof Blob ? data : new Blob([data])), download: called(ending) });
   a.click(), setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
 }
 document.querySelectorAll(".save").forEach(b => b.addEventListener("click", () => {
-  try { download(exported(), `mlbd${kind()}`), say(S.step, ""); } catch (e) { console.error(e), say(S.step, () => `${t("exportFailed")}: ${e.message}`, true); }
+  try { download(keyed(), `mlbd${kind()}`), say(S.step, ""); } catch (e) { console.error(e), say(S.step, () => `${t("exportFailed")}: ${e.message}`, true); }
 }));
 $("view3d").addEventListener("click", async () => { // the same file as the saved one, through the browser's own storage
   $("view3d").disabled = true;
   try {
-    await put("viewer", called(`mlbd${kind()}`), exported());
+    await put("viewer", called(`mlbd${kind()}`), keyed());
     say(5, open3d() ? "" : () => t("popup"), true);
   } catch (e) { console.error(e), say(5, () => `${t("exportFailed")}: ${e.message}`, true); } finally { $("view3d").disabled = false; }
 });
@@ -309,14 +298,23 @@ function go(n) {
 }
 $("back").addEventListener("click", () => go(S.step - 1)), $("next").addEventListener("click", () => go(S.step + 1));
 
+function pickOne([title, note], on, choose) { // one of a list of buttons
+  const b = Object.assign(document.createElement("button"), { type: "button" }), text = (tag, textContent) => Object.assign(document.createElement(tag), { textContent });
+  b.append(...(note ? [text("b", title), text("span", note)] : [title])), b.setAttribute("aria-pressed", on), b.addEventListener("click", choose);
+  return b;
+}
 function refresh() {
   const n = S.step, ready = !!S.placed && !!S.pkg;
   ($("fitSave").disabled = $("fitOpen").disabled = !ready), $("fitOpen").parentElement.classList.toggle("off", !ready);
   ($("bake").disabled = !ready), ($("bake").hidden = n !== 4 || !!S.breast), ($("next").hidden = !$("bake").hidden || n === 5), ($("after").hidden = !S.breast), ($("range").hidden = !!S.breast), document.querySelectorAll(".save").forEach(b => (b.textContent = t("save", kind()))), ($("view3d").hidden = n !== 5);
   ($("back").style.visibility = n > 1 ? "" : "hidden"), ($("next").disabled = !S.parts || !open(n + 1));
   document.querySelectorAll("#steps button").forEach((b, i) => { (b.disabled = !S.parts || !open(i + 1)), i + 1 === n ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current"); });
-  ["low", "high"].forEach(k => $(k).setAttribute("aria-pressed", S.torso === k)), $("glb").parentElement.classList.toggle("on", !!S.name), ($("glbName").textContent = S.name || t("open"));
-  $("builtin").setAttribute("aria-pressed", !!S.pkg && !S.file), $("pkg").parentElement.classList.toggle("on", !!S.file), ($("pkgFile").textContent = S.file || t("openWeights"));
+  const { model: m, poly } = S.body;
+  $("torsos").replaceChildren(pickOne([t("torso_own"), t(`${poly}_note`)], !!S.torso, () => torso(m, poly))), ($("kinds").hidden = !!S.name);
+  radios($("size"), "size", MODELS.map(x => [x.file, t(x.size ?? "large")]), m.file, f => torso(MODELS.find(x => x.file === f), S.body.poly)), ($("size").parentElement.hidden = MODELS.length < 2);
+  radios($("poly"), "poly", ["high", "low"].map(k => [k, t(k)]), poly, k => torso(S.body.model, k));
+  $("glb").parentElement.classList.toggle("on", !!S.name), ($("glbName").textContent = S.name || t("open"));
+  $("models").replaceChildren(...MODELS.map(m => pickOne([m.name], S.model === m, () => builtin(m)))), $("pkg").parentElement.classList.toggle("on", !!S.file), ($("pkgFile").textContent = S.file || t("openWeights"));
   const fitting = ready && (n === 2 || n === 3); // the model's shape
   (cloud.visible = fitting && S.show.tissue), (ribs.visible = fitting && S.show.ribs && ribs.known);
   $("show").replaceChildren(...Object.keys(S.show).filter(k => k !== "ribs" || ribs.known).map(k => check(t(`show_${k}`), S.show[k], v => ((S.show[k] = v), refresh()))));
@@ -345,9 +343,22 @@ const file = (id, note, open) => $(id).addEventListener("change", async () => {
   if (f) await attempt(note, f.name, async () => open(await f.arrayBuffer(), f.name));
   $(id).value = "";
 });
-const torso = k => attempt("meshNote", DEFAULT.torso[k], async () => openMesh(await get(DEFAULT.torso[k]), null, k)), builtin = async () => openPackage(await get(DEFAULT.weights), null);
+const files = new Map(), weights = m => files.get(m) ?? (files.set(m, get(m.url).catch(e => (files.delete(m), Promise.reject(e)))), files.get(m)); // each model read once
+const builtin = m => attempt("pkgNote", m.url, async () => openPackage(await weights(m), null, m));
+async function suit() { // for a mesh of one's own: the built-in model whose body needs the least reshaping to lie on it
+  const { parts, model } = S;
+  if (S.torso || S.file || !S.placed || MODELS.length < 2) return;
+  const off = await Promise.all(MODELS.map(async m => autoFit(new Baker(readPackage(await weights(m))), parts)?.reshaped ?? Infinity)).catch(e => (console.error(e), [])), best = Math.min(...off);
+  if (S.parts === parts && S.model === model && !S.file && best < Infinity && model !== MODELS[off.indexOf(best)]) await builtin(MODELS[off.indexOf(best)]);
+}
+const torso = async (model, k) => { // a body, and with it its own model, unless one was opened
+  const file = model.torso[k], was = S.body, own = (S.body = { model, poly: k });
+  await attempt("meshNote", file, async () => { const b = await get(`../models/${file}`); if (S.body === own) await openMesh(b, null, { model, file }); });
+  if (S.body !== own) return; // another one was chosen meanwhile
+  if (S.torso?.file !== file) (S.body = was), refresh();
+  if (S.torso?.file === file && !S.file && S.model !== model) await builtin(model);
+};
 file("glb", "meshNote", (b, name) => openMesh(b, name)), file("pkg", "pkgNote", openPackage), file("fitOpen", "meshNote", openFit);
-$("low").addEventListener("click", () => torso("low")), $("high").addEventListener("click", () => torso("high")), $("builtin").addEventListener("click", () => attempt("pkgNote", DEFAULT.weights, builtin));
 
 let before = performance.now();
 function frame(now) {
@@ -365,6 +376,6 @@ function frame(now) {
   if (S.skeleton?.visible) S.skeleton.write(eye(), w, h);
 }
 L.write(), words(), renderer.setAnimationLoop(frame);
-window.mlbd = { flat, watch, exported, place, S, drag, frame, renderer, camera };
+window.mlbd = { flat, watch, exported: keyed, place, S, drag, frame, renderer, camera };
 const sent = new URLSearchParams(location.search).get("from") === "viewer" ? await take("baker").catch(() => null) : null; // a mesh the viewer had no breasts for
-sent ? attempt("meshNote", sent.name, async () => openMesh(await sent.blob.arrayBuffer(), sent.name)) : torso("high"), attempt("pkgNote", DEFAULT.weights, builtin);
+sent ? builtin(MODELS[0]).then(() => attempt("meshNote", sent.name, async () => openMesh(await sent.blob.arrayBuffer(), sent.name))) : torso(MODELS[0], "high");

@@ -1,6 +1,6 @@
 // weights/models.json: the models of this folder, the usual one first:
 // { file: weights/FILE.safetensors, .gpu.json, .gpu.bin; name; check: the model's first q_off, as a baked file has them (file.js);
-//   size: null or "small"; torso: { high, low }: its own body in models/ }
+//   size: null or "small"; torso: { high, low }: its own body in models/; baked: the one the viewer opens, only of the first }
 const DIR = "../weights/";
 
 export async function readModels() {

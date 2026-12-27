@@ -29,4 +29,14 @@ export function check(label, on, set) {
   (l.className = "check"), i.addEventListener("change", () => set(i.checked)), l.append(i, label);
   return l;
 }
+// one of a few, side by side. items: [[value, label, off?]]
+export function radios(e, name, items, now, set) {
+  const had = e.contains(document.activeElement) && e.querySelector(":checked") === document.activeElement; // the arrow keys keep working
+  e.replaceChildren(...items.map(([value, label, off = false]) => {
+    const l = document.createElement("label"), i = Object.assign(document.createElement("input"), { type: "radio", name, value, checked: value === now, disabled: off });
+    i.addEventListener("change", () => set(value));
+    return l.append(i, Object.assign(document.createElement("span"), { textContent: label })), l;
+  }));
+  if (had) e.querySelector(":checked")?.focus();
+}
 export const mm = v => `${(v * 1000).toFixed(0)} mm`;

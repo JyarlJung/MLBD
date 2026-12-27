@@ -168,7 +168,9 @@ export function autoFit(baker, meshes) {
   const d = r.slice(0, Q.length).map(v => Math.abs(v) * 4).sort((p, q) => p - q);
   const fit = asFit(x), mean = Math.cbrt(fit.width * fit.height * fit.depth); // the common part of the three belongs to the size
   (fit.scale *= mean), (fit.width /= mean), (fit.height /= mean), (fit.depth /= mean);
-  return { fit, median: d[d.length >> 1], p90: d[Math.floor(d.length * 0.9)] };
+  if (!(fit.scale > 0.3 && fit.scale < 3)) return null; // it ran away
+  const reshaped = Math.hypot(...["width", "height", "depth"].map(k => Math.log(fit[k]))); // 0: the model's own proportions, only larger or smaller
+  return { fit, median: d[d.length >> 1], p90: d[Math.floor(d.length * 0.9)], reshaped };
 }
 
 function solve(H, g) { // Gauss with pivoting

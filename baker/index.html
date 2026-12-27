@@ -20,7 +20,9 @@
   <div id="pages">
     <section data-step="1"><h2 data-t="mesh"></h2><p class="lead" data-t="mesh_lead"></p>
       <h3 class="first" data-t="torso"></h3>
-      <div class="choice two"><button id="high" type="button"><b data-t="high"></b><span data-t="high_note"></span></button><button id="low" type="button"><b data-t="low"></b><span data-t="low_note"></span></button></div>
+      <div id="torsos" class="choice"></div>
+      <div id="kinds" class="choice"><div class="switch"><span id="sizeOf" data-t="size"></span><div id="size" class="tools" role="radiogroup" aria-labelledby="sizeOf"></div></div>
+        <div class="switch"><span id="polyOf" data-t="poly"></span><div id="poly" class="tools" role="radiogroup" aria-labelledby="polyOf"></div></div></div>
       <h3 data-t="own"></h3>
       <div class="choice"><label class="file"><span id="glbName"></span><input id="glb" type="file" accept=".glb,.vrm"></label></div>
       <p id="meshNote" class="note bad" role="status"></p></section>
@@ -33,7 +35,7 @@
       <div class="pair"><button id="fitSave" type="button" data-t="fitSave"></button><label class="file"><span data-t="fitOpen"></span><input id="fitOpen" type="file" accept=".json"></label></div>
       <p class="note" data-note="2" role="status"></p></section>
     <section data-step="3" hidden><h2 data-t="weights"></h2><p class="lead" data-t="weights_lead"></p>
-      <div class="choice"><button id="builtin" type="button">MLBD</button><label class="file"><span id="pkgFile"></span><input id="pkg" type="file" accept=".safetensors"></label></div>
+      <div class="choice"><div id="models" class="choice"></div><label class="file"><span id="pkgFile"></span><input id="pkg" type="file" accept=".safetensors"></label></div>
       <dl id="pkgInfo"></dl><p id="pkgNote" class="note bad" role="status"></p></section>
     <section data-step="4" hidden><h2 data-t="bake"></h2><p class="lead" data-t="bake_lead"></p>
       <div id="range"><div class="head"><h3 data-t="blend"></h3><button id="blendDefault" type="button" data-t="default"></button></div><div id="blend"></div></div>

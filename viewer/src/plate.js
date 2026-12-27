@@ -3,10 +3,12 @@ import { BoxGeometry, Mesh, Vector3 } from "three";
 import { GLASS } from "../../runtime/touch.js";
 
 const SIZE = [0.13, 0.006, 0.24]; // m: height, thickness, width
-export const DEEPEST = 30; // mm: deeper, the skin comes through
+const DEEPEST = 30, FIRST = 10; // mm on the usual size: deeper, the skin comes through; what it starts with
 
 export class Plate {
-  constructor() { (this.mesh = new Mesh(new BoxGeometry(...SIZE), GLASS)), (this.mesh.renderOrder = 1e4), (this.mesh.visible = false), (this.depthMm = 10); }
+  constructor() { (this.mesh = new Mesh(new BoxGeometry(...SIZE), GLASS)), (this.mesh.renderOrder = 1e4), (this.mesh.visible = false), this.size(1); }
+
+  size(touch) { (this.deepest = Math.round(DEEPEST * touch)), (this.depthMm = Math.round(FIRST * touch)); } // touch: of the model, how deep it can be pressed against the usual one
 
   stop() { (this.at = null), (this.mesh.visible = false); }
 

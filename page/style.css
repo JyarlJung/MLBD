@@ -29,8 +29,8 @@ h3 { font-size: 14px; margin: 18px 0 8px; }
 #turn button { min-width: 96px; margin: 0; width: auto; }
 .choice { display: grid; gap: 8px; }
 .two { grid-template-columns: 1fr 1fr; }
-.two button { display: grid; gap: 2px; align-content: start; }
-.two span { font-size: 12px; word-break: keep-all; color: var(--soft); }
+#torsos > button { display: grid; gap: 2px; }
+:is(.two, #torsos > button) span { font-size: 12px; word-break: keep-all; color: var(--soft); }
 h3.first { margin-top: 0; }
 #torsos:not(:empty) { margin-bottom: 8px; }
 .choice > :is(button, .file) { padding: 10px 12px; text-align: left; overflow-wrap: anywhere; }
@@ -72,6 +72,8 @@ button.main { width: 100%; padding: 9px; margin-bottom: 0; background: var(--acc
 .check { display: inline-flex; gap: 6px; align-items: center; }
 .check input { accent-color: var(--accent); }
 .tools { display: grid; margin-top: 12px; grid-template-columns: 1fr 1fr 1fr; gap: 1px; background: var(--line); margin-bottom: 10px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.switch { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: center; }
+.switch .tools { grid-template-columns: 1fr 1fr; margin: 0; }
 .tools label { position: relative; text-align: center; cursor: pointer; }
 .tools input { position: absolute; opacity: 0; }
 .tools span { display: block; padding: 6px 4px; background: var(--fill); }

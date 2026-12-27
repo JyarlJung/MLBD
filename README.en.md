@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/b58046bf-5c6c-4484-b267-bcf980a3738f
 
 (The video shows v0.1.)
 
-The model is computed in a reduced space of 72 basis vectors (36 per breast). It was trained on FEM simulations. A bake takes seconds and needs no training: only the mesh, three bones and a placement.
+The model comes in two sizes. The large one (MLBD v0.2) is computed in a reduced space of 72 basis vectors (36 per breast), the small one (MLBD v0.2-s) in one of 56 (28 per breast). Both were trained on FEM simulations. A bake takes seconds and needs no training: only the mesh, three bones and a placement.
 
 ## Use it
 
@@ -20,9 +20,9 @@ Open the [page](https://jyarljung.github.io/MLBD/), or serve this folder yoursel
 
 The panel goes through five pages.
 
-1. **Mesh.** The default mesh, a torso (subdivided once, or low poly), or your own skinned `.glb` / `.vrm`. Its bones are drawn over it. It has to stand upright in its rest pose; an A pose or a T pose both work. Draco and meshopt files are not supported.
+1. **Mesh.** The default mesh, a torso (in two sizes, each subdivided once or low poly), or your own skinned `.glb` / `.vrm`. Its bones are drawn over it. It has to stand upright in its rest pose; an A pose or a T pose both work. Draco and meshopt files are not supported.
 2. **Chest bones.** The chest bone and both clavicles. They are found by name; check them. Only the meshes with weight on these bones get shape keys; open the list to choose them yourself. The red dots are the model's tissue, the green surface is the rib cage behind it, orange where it comes out of the mesh; the sliders place them on your mesh. There are flat views from the front and the side, and the placement can be saved to a file.
-3. **Weights.** MLBD v0.2, or another MLBD model of the same format (`.safetensors`). v0.1 files do not open.
+3. **Weights.** Of the two models the one closer to the proportions of your mesh is chosen for you; you can change it. Another MLBD model of the same format (`.safetensors`) opens too. v0.1 files do not open.
 4. **Bake.** Shows what moves (blue stays, red follows fully). Set how far past the breast the motion runs out: up, down and to the sides. Then it bakes and exports your character with the shape keys added: `.glb`, or `.vrm` if you opened a `.vrm`.
 5. **Test.** Drag the torso to shake it. "Open in the Viewer" shows the baked result in a new tab.
 
@@ -39,13 +39,13 @@ Files you open are not uploaded anywhere.
 
 ## How it works
 
-Per breast the baker makes 36 shape keys (morph targets, blend shapes). With all keys at 0 the mesh is as it was, and that is the shape standing in the normal bra. The network sets their values in every step.
+Per breast the baker makes 36 shape keys (morph targets, blend shapes) with v0.2, 28 with v0.2-s. With all keys at 0 the mesh is as it was, and that is the shape standing in the normal bra. The network sets their values in every step.
 
 - **Dynamics.** Every 1/60 s a linear step `q1 = A q0 + B q-1 + S f` carries inertia and damping. A network with two hidden layers of 384 adds the nonlinear rest. So a network that outputs zero still leaves a moving, stable system. The sag of a pose comes from the same network.
 - **Bra.** A force from outside: a lift, a hold against sagging and a press against flying up. It can be changed or taken off without retraining.
-- **Contact.** Pressures are solved on the GPU at every vertex of the model's skin (572 per breast), with a response table from FEM for the local dent. Nothing has to be retrained for a new collider.
+- **Contact.** Pressures are solved on the GPU at every vertex of the model's skin (572 per breast, 517 on the small one), with a response table from FEM for the local dent. Nothing has to be retrained for a new collider.
 - **Input filter and delay layer.** Accelerations beyond what the model was trained on are compressed smoothly, and a frame that lags a little behind the chest softens the motion. The delay layer can be turned off.
-- **Baker.** Each vertex goes through the placement into the model's space and takes the motion of the nearest place on the skin of the model's own torso. Skin weights are not used. The pitch of the placement only decides where the model lies, not the direction it swings in.
+- **Baker.** Each vertex goes through the placement into the model's space and takes the motion of the nearest place on the skin of the model's own torso. Skin weights are only used to let the motion run out toward the arms and the neck. The pitch of the placement only decides where the model lies, not the direction it swings in.
 
 The right breast is the left one mirrored. Both are solved in one state, so they influence each other.
 
@@ -63,18 +63,19 @@ The right breast is the left one mirrored. Both are solved in one state, so they
 | `runtime/carrier.js`, `skin.js` | moving the motion from the model's skin to a mesh |
 | `runtime/file.js`, `package.js`, `character.js`, `normals.js` | writes and reads the shape keys of a `.glb` or `.vrm`, reads the model file and the character, updates normals |
 
-`weights/mlbd-v0.2.safetensors` is a standard safetensors file. It holds the network, the shape keys and the bra as tensors, and the settings as JSON in the metadata field `mlbd`. The data for contact is beside it, in `mlbd-v0.2.gpu.json` and `.bin`. Other safetensors models do not fit: the baker needs these tensors.
+`weights/mlbd-v0.2.safetensors` and `mlbd-v0.2-s.safetensors` are standard safetensors files. Each holds the network, the shape keys and the bra as tensors, and the settings as JSON in the metadata field `mlbd`. The data for contact is beside it, in the `.gpu.json` and `.gpu.bin` of the same name. Other safetensors models do not fit: the baker needs these tensors.
 
 ## Limits
 
-- The model was trained on one body shape and one size. Placing it on a very different one scales the motion but not the physics.
+- The models were trained on one body shape in two sizes (about 430 and 210 cm³ per breast). Placing one on a very different body scales the motion but not the physics. There is nothing between the two sizes.
+- In large turns the small model's lowest point stays higher than in the FEM simulation.
 - Contact covers the breasts only and needs WebGPU. Without it only the motion and the bra are computed. Something pressed in very deep goes through.
 - The breasts touching each other is not solved separately.
 - The export holds the shape keys (`MLBD_L_…`, `MLBD_R_…`), not the motion. An engine still needs its own port of the runtime. A key at 1 moves its strongest point 10 mm; the runtime's coefficients times `unit` give the key values. `unit`, the placement and the three bones are in the file's top-level `extras.mlbd`.
 
 ## Training data
 
-The network was trained on simulations driven by motion from [LAFAN1](https://github.com/ubisoft/ubisoft-laforge-animation-dataset) (Ubisoft La Forge, CC BY-NC-ND 4.0), retargeted, and by synthetic trajectories made for this project. The motion was retargeted to a game character's skeleton, and a small amount of game animation was used to check the results and to normalize the inputs. That animation was not used for training. The original motion, the retargeted clips and the simulated trajectories are not part of this repository. The breast's shape is that of a body modeled for this project. No game mesh, texture or animation is included.
+Both models were trained on the same data. The network was trained on simulations driven by motion from [LAFAN1](https://github.com/ubisoft/ubisoft-laforge-animation-dataset) (Ubisoft La Forge, CC BY-NC-ND 4.0), retargeted, and by synthetic trajectories made for this project. The motion was retargeted to a game character's skeleton, and a small amount of game animation was used to check the results and to normalize the inputs. That animation was not used for training. The original motion, the retargeted clips and the simulated trajectories are not part of this repository. The breast's shape is that of a body modeled for this project. No game mesh, texture or animation is included.
 
 The FEM solver and the training code are not part of this release.
 
@@ -84,7 +85,7 @@ The FEM solver and the training code are not part of this release.
 |---|---|
 | Code | [Apache License 2.0](LICENSE) |
 | `weights/`, and anything baked from it | [CC BY-NC 4.0](weights/LICENSE), non-commercial |
-| `models/torso.glb`, `models/torso-high.glb` | [CC BY-NC 4.0](models/LICENSE), non-commercial |
+| the torsos in `models/` | [CC BY-NC 4.0](models/LICENSE), non-commercial |
 | `vendor/three/` | MIT, [three.js authors](vendor/three/LICENSE) |
 
 The code is open source. The weights and the torso meshes are open for non-commercial use only, which is not the same thing.

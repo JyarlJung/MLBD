@@ -1,7 +1,7 @@
 export const TEXT = {
   en: {
     view3d: "Open in the Viewer", popup: "The browser blocked the new tab. Allow pop-ups for this page and try again.",
-    mesh: "Mesh", mesh_lead: "Choose the mesh to apply MLBD to.", torso: "Default mesh", low: "Low poly", low_note: "1,673 vertices", high: "High poly", high_note: "6,063 vertices, subdivided once", own: "Choose a mesh", open: "Open .glb / .vrm", used: (n, all) => `Meshes that get shape keys: ${n} of ${all}`, noMesh: "No mesh has weight on these bones. Check the bones or pick the meshes.",
+    mesh: "Mesh", mesh_lead: "Choose the mesh to apply MLBD to.", torso: "Default mesh", torso_own: "Torso", size: "Size", large: "Large", small: "Small", poly: "Density", low: "Low poly", low_note: "1,673 vertices", high: "High poly", high_note: "6,063 vertices, subdivided once", own: "Choose a mesh", open: "Open .glb / .vrm", used: (n, all) => `Meshes that get shape keys: ${n} of ${all}`, noMesh: "No mesh has weight on these bones. Check the bones or pick the meshes.",
     back: "Back", next: "Next", bonesShort: "Bones",
     bones: "Chest bones", chest: "Chest", left: "Left clavicle", right: "Right clavicle", place: "Breast placement", default: "Defaults", auto: "Fit automatically",
     fit_up: "Up", fit_front: "Front", fit_scale: "Size", fit_width: "Width", fit_height: "Height", fit_depth: "Depth", fit_tilt: "Pitch", show_ribs: "Rib cage", show_tissue: "Tissue", show_bones: "Bones",
@@ -19,7 +19,7 @@ export const TEXT = {
   },
   ko: {
     view3d: "Viewer로 보기", popup: "브라우저가 새 탭을 막았습니다. 이 페이지의 팝업을 허용하고 다시 눌러 주세요.",
-    mesh: "메시", mesh_lead: "MLBD를 적용할 메시를 선택합니다.", torso: "기본 메시", low: "로우폴리", low_note: "정점 1,673개", high: "하이폴리", high_note: "정점 6,063개, 서브디비전 1회", own: "메시 선택", open: ".glb / .vrm 열기", used: (n, all) => `셰이프 키를 넣을 메시: ${all}개 중 ${n}개`, noMesh: "이 본들에 웨이트가 칠해진 메시가 없습니다. 본을 확인하거나 메시를 직접 골라 주세요.",
+    mesh: "메시", mesh_lead: "MLBD를 적용할 메시를 선택합니다.", torso: "기본 메시", torso_own: "토르소", size: "크기", large: "대", small: "소", poly: "밀도", low: "로우폴리", low_note: "정점 1,673개", high: "하이폴리", high_note: "정점 6,063개, 서브디비전 1회", own: "메시 선택", open: ".glb / .vrm 열기", used: (n, all) => `셰이프 키를 넣을 메시: ${all}개 중 ${n}개`, noMesh: "이 본들에 웨이트가 칠해진 메시가 없습니다. 본을 확인하거나 메시를 직접 골라 주세요.",
     back: "이전", next: "다음", bonesShort: "뼈대",
     bones: "가슴 뼈대", chest: "가슴 본", left: "왼쪽 쇄골", right: "오른쪽 쇄골", place: "가슴 위치 맞춤", default: "기본값으로", auto: "자동 맞춤",
     fit_up: "위아래", fit_front: "앞뒤", fit_scale: "크기", fit_width: "너비", fit_height: "높이", fit_depth: "두께", fit_tilt: "Pitch", show_ribs: "흉곽", show_tissue: "조직", show_bones: "뼈대",
@@ -37,7 +37,7 @@ export const TEXT = {
   },
   ja: {
     view3d: "Viewerで見る", popup: "ブラウザが新しいタブをブロックしました。このページのポップアップを許可して、もう一度押してください。",
-    mesh: "メッシュ", mesh_lead: "MLBDを適用するメッシュを選びます。", torso: "基本メッシュ", low: "ローポリ", low_note: "1,673頂点", high: "ハイポリ", high_note: "6,063頂点、細分化1回", own: "メッシュを選択", open: ".glb / .vrm を開く", used: (n, all) => `シェイプキーを入れるメッシュ: ${all}個中${n}個`, noMesh: "これらのボーンにウェイトがあるメッシュがありません。ボーンを確認するか、メッシュを選んでください。",
+    mesh: "メッシュ", mesh_lead: "MLBDを適用するメッシュを選びます。", torso: "基本メッシュ", torso_own: "トルソー", size: "サイズ", large: "大", small: "小", poly: "密度", low: "ローポリ", low_note: "1,673頂点", high: "ハイポリ", high_note: "6,063頂点、細分化1回", own: "メッシュを選択", open: ".glb / .vrm を開く", used: (n, all) => `シェイプキーを入れるメッシュ: ${all}個中${n}個`, noMesh: "これらのボーンにウェイトがあるメッシュがありません。ボーンを確認するか、メッシュを選んでください。",
     back: "戻る", next: "次へ", bonesShort: "ボーン",
     bones: "胸のボーン", chest: "胸のボーン", left: "左の鎖骨", right: "右の鎖骨", place: "胸の位置合わせ", default: "初期値に戻す", auto: "自動で合わせる",
     fit_up: "上下", fit_front: "前後", fit_scale: "大きさ", fit_width: "幅", fit_height: "高さ", fit_depth: "厚み", fit_tilt: "Pitch", show_ribs: "胸郭", show_tissue: "組織", show_bones: "ボーン",

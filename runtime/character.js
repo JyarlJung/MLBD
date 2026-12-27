@@ -3,6 +3,7 @@ import { Matrix3, Matrix4, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const LIMB = /upper_?arm|lower_?arm|fore_?arm|elbow|wrist|hand|finger|index|middle|ring|pinky|little|thumb|neck|head|hair/i;
+const LIMB_FROM = 0.2, LIMB_TO = 1; // share of such bones in a vertex: up to the first it goes with the breast in full, from the second not at all. The fold in front of the armpit has 0.2 to 0.3; a short way between the two creases the skin beside it
 const smoothstep = x => ((x = Math.min(Math.max(x, 0), 1)), x * x * (3 - 2 * x));
 const SHOULDER = "(clavicle|shoulder|collar)"; // first match wins
 const side = (s, word) => [new RegExp(`${SHOULDER}\\w*?([_\\-. ]${s}|${word})$`, "i"), new RegExp(`(^|[_\\-. ])(${s}|${word})[_\\-. ]?${SHOULDER}`, "i"), new RegExp(`${word}${SHOULDER}`, "i")];
@@ -54,7 +55,7 @@ export class Character {
       v.fromBufferAttribute(g.attributes.position, i).applyMatrix4(toWorld(i)).applyMatrix4(inv).toArray(p, 3 * i);
       let w = 0, all = 0;
       for (let k = 0; k < 4; k++) { const x = weight.getComponent(i, k); (all += x), limb[joint.getComponent(i, k)] && (w += x); }
-      carried[i] = 1 - smoothstep(w / (all || 1) / 0.5);
+      carried[i] = 1 - smoothstep((w / (all || 1) - LIMB_FROM) / (LIMB_TO - LIMB_FROM));
     }
     const back = i => { // chest frame -> mesh space, for a displacement of vertex i
       const e = new Matrix3().setFromMatrix4(toWorld(i)).invert().multiply(F).elements;
