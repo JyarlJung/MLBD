@@ -46,7 +46,7 @@ async function builtin(about) { // the built-in model the file was baked with, e
 let turn = 0; // which opening is the last one
 async function open(buffer, name, pkg = null, torso = null) { // torso: of S.torsos, where it is that one's
   const own = ++turn;
-  close(), Object.assign(S, { name, buffer, torso, time: 0 }), say(() => t("opening"));
+  close(), Object.assign(S, { name, buffer, torso, time: 0, still: true }), say(() => t("opening"));
   try {
     const opened = await openCharacter(buffer), { character, about } = opened;
     if (own !== turn) return;
@@ -55,12 +55,12 @@ async function open(buffer, name, pkg = null, torso = null) { // torso: of S.tor
     scene.add(character.root), (S.layers = nearestLayers(character.root)), look(true);
     S.body = await readHumanoid(character.root, character.parser);
     if (own !== turn) return;
-    act();
-    if (!about) return say(() => t("bare")), ($("bake").hidden = false), void shade();
+    if (!about) return go(), say(() => t("bare")), ($("bake").hidden = false), void shade();
     const known = await builtin(about).catch(e => { if (pkg) return { skin: null }; throw e; });
     pkg ??= known.pkg;
     const actor = await Actor.create(opened, pkg, known.skin, S.bra);
     if (own !== turn) return actor.dispose();
+    go();
     Object.assign(S, { actor, frame: actor.frame }), Object.assign(S.bra, pkg.man.bra.worn), Object.assign(actor.breast.lag.p, S.lag);
     S.hand = new Touch(actor.parts.map((p, i) => ({ position: Float32Array.from(p.p), normal: chestNormals(p), index: p.triangles, share: actor.share[i] })), S.finger);
     plate.size(actor.breast.pkg.man.touch ?? 1), lagView.on(S.hand.parts), actor.chest.add(S.hand.mesh, plate.mesh, lagView.lines), scene.add(actor.chest), actor.enable(S.on);
@@ -70,7 +70,7 @@ async function open(buffer, name, pkg = null, torso = null) { // torso: of S.tor
     look(false), say(() => [t("moving", actor.vertices), actor.host?.missed > 0.1 * actor.host?.skin.N ? t("missed") : "", actor.contact || actor.fault ? "" : t("noGpu"), actor.fault ? trouble(actor.fault) : ""].filter(Boolean).join(" "), !!actor.fault);
   } catch (e) {
     if (own !== turn) return;
-    console.error(e), say(() => (TEXT.en[`bad_${e.kind}`] ? t(`bad_${e.kind}`, e.about?.model) : `${name}: ${e.message}`), true);
+    go(), console.error(e), say(() => (TEXT.en[`bad_${e.kind}`] ? t(`bad_${e.kind}`, e.about?.model) : `${name}: ${e.message}`), true);
     if (e.kind === "model") $("weights").hidden = false;
   }
 }
@@ -128,9 +128,10 @@ function fix() {
   if (rig && S.at !== "mine") for (const [k, n] of fixes()) { let node = null; rig.body.root.traverse(o => { if (n && !o.isMesh && (o.userData.name ?? o.name) === n) node ??= o; }); if (node || !n) rig.body = rig.body.with(k, node); }
 }
 function use(clip) { (S.clip = clip), act(), panel(); }
+const go = () => ((S.still = false), act()); // S.still: a file is being opened. Its rest pose is read from the bones, so nothing may move them before that
 function act() { // the clip on the character; without one it stands as it is in its file
   S.retarget?.dispose(), Object.assign(S, { retarget: null, clipNote: null }), restart();
-  if (!S.clip || !S.body) return;
+  if (!S.clip || !S.body || S.still) return;
   const { body: from } = S.clip.rig, lacks = !S.body.complete ? "mesh" : !from.complete ? "clip" : null;
   if (lacks) return void (S.clipNote = () => t(`lacks_${lacks}`));
   S.body.root.updateWorldMatrix(true, true), (S.retarget = new Retarget(S.clip, S.body));
