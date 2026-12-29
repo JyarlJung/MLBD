@@ -2,11 +2,12 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { check, language, mm, radios, slider } from "../page/ui.js";
 import { Breast, braSettings } from "../runtime/breast.js";
-import { BLEND, placement, upright } from "../runtime/carrier.js";
+import { BLEND, links, placement, upright } from "../runtime/carrier.js";
 import { readCharacter } from "../runtime/character.js";
+import { space } from "../runtime/contact.js";
+import { Feedback, twins } from "../runtime/feedback.js";
 import { put, take } from "../runtime/handoff.js";
 import { readModels } from "../runtime/models.js";
-import { Normals } from "../runtime/normals.js";
 import { readPackage } from "../runtime/package.js";
 import { Baker, FIT, autoFit, toFit } from "./src/bake.js";
 import { exported } from "./src/export.js";
@@ -18,7 +19,7 @@ import { TEXT } from "./text.js";
 
 const MODELS = await readModels(); // the first is the usual one
 const BONES = ["chest", "left", "right"], $ = id => document.getElementById(id);
-const COLOR = { chest: "#e09a2b", left: "#3b8de0", right: "#35a565" };
+const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], COLOR = { chest: "#e09a2b", left: "#3b8de0", right: "#35a565" };
 const S = { step: 1, fit: { ...FIT }, blend: { ...BLEND }, bra: braSettings(), body: { model: MODELS[0], poly: "high" }, show: { ribs: true, tissue: true, bones: true } };
 const L = language(TEXT, words), { t } = L;
 
@@ -205,8 +206,11 @@ $("bake").addEventListener("click", async () => {
   try {
     const t0 = performance.now(), at = placed(), r = S.baker.bake(S.parts.map(p => ({ ...p, back: null })), at, upright(S.pkg, at, at.A0), S.blend), moved = r.meshes.map(m => new Set([...m.L.idx, ...m.R.idx])), n = moved.reduce((s, m, k) => s + [...new Set(S.parts[k].triangles)].filter(v => m.has(v)).length, 0); // meshes may share their vertices: only the ones each draws
     if (!n) return say(4, () => t("nothing"), true);
-    S.breast = new Breast(S.pkg, S.parts.map((p, i) => ({ position: p.geometry.attributes.position, normal: p.geometry.attributes.normal, L: r.meshes[i].L, R: r.meshes[i].R })), r, S.bra);
-    S.normals = S.parts.map((p, i) => new Normals(p.geometry, moved[i])).filter(x => x.W.length);
+    S.breast = new Breast(S.pkg, r, S.bra);
+    S.breast.page = new Feedback(renderer, S.breast.nodes, null, S.parts.map((p, i) => { // on the shapes this page shows, in the chest frame
+      const { attributes: { position: { array: rest }, normal: { array: own } } } = p.geometry, l = links(r.meshes[i].where), n = rest.length / 3;
+      return { geometry: p.geometry, rest, own, triangles: p.triangles, twin: twins(rest), ...l, M: space({ back: () => I3 }, l.idx, r), out: null, joints: new Uint16Array(4 * n), weights: new Float32Array(4 * n) };
+    }), []);
     paint(r.meshes.map(m => m.share)), (S.baked = r);
     const seconds = ((performance.now() - t0) / 1000).toFixed(1);
     say(4, () => t("baked", n, seconds)), refresh();
@@ -215,9 +219,7 @@ $("bake").addEventListener("click", async () => {
 
 function stop() { // back to the rest pose, without a model
   if (!S.breast) return;
-  for (const { geometry: { attributes: { position } }, p } of S.parts) position.array.set(p), (position.needsUpdate = true);
-  for (const n of S.normals) n.update();
-  S.breast = S.baked = S.normals = null;
+  S.breast.page.dispose(), (S.breast = S.baked = null);
 }
 
 const kind = () => (/\.vrm$/i.test(S.name ?? "") ? ".vrm" : ".glb");
@@ -311,7 +313,7 @@ function refresh() {
   document.querySelectorAll("#steps button").forEach((b, i) => { (b.disabled = !S.parts || !open(i + 1)), i + 1 === n ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current"); });
   const { model: m, poly } = S.body;
   $("torsos").replaceChildren(pickOne([t("torso_own"), t(`${poly}_note`)], !!S.torso, () => torso(m, poly))), ($("kinds").hidden = !!S.name);
-  radios($("size"), "size", MODELS.map(x => [x.file, t(x.size ?? "large")]), m.file, f => torso(MODELS.find(x => x.file === f), S.body.poly)), ($("size").parentElement.hidden = MODELS.length < 2);
+  radios($("size"), "size", MODELS.filter(x => !x.trial).map(x => [x.file, t(x.size ?? "large")]), m.file, f => torso(MODELS.find(x => x.file === f), S.body.poly)), ($("size").parentElement.hidden = MODELS.length < 2);
   radios($("poly"), "poly", ["high", "low"].map(k => [k, t(k)]), poly, k => torso(S.body.model, k));
   $("glb").parentElement.classList.toggle("on", !!S.name), ($("glbName").textContent = S.name || t("open"));
   $("models").replaceChildren(...MODELS.map(m => pickOne([m.name], S.model === m, () => builtin(m)))), $("pkg").parentElement.classList.toggle("on", !!S.file), ($("pkgFile").textContent = S.file || t("openWeights"));
@@ -348,7 +350,7 @@ const builtin = m => attempt("pkgNote", m.url, async () => openPackage(await wei
 async function suit() { // for a mesh of one's own: the built-in model whose body needs the least reshaping to lie on it
   const { parts, model } = S;
   if (S.torso || S.file || !S.placed || MODELS.length < 2) return;
-  const off = await Promise.all(MODELS.map(async m => autoFit(new Baker(readPackage(await weights(m))), parts)?.reshaped ?? Infinity)).catch(e => (console.error(e), [])), best = Math.min(...off);
+  const off = await Promise.all(MODELS.map(async m => (m.trial ? Infinity : autoFit(new Baker(readPackage(await weights(m))), parts)?.reshaped ?? Infinity))).catch(e => (console.error(e), [])), best = Math.min(...off);
   if (S.parts === parts && S.model === model && !S.file && best < Infinity && model !== MODELS[off.indexOf(best)]) await builtin(MODELS[off.indexOf(best)]);
 }
 const torso = async (model, k) => { // a body, and with it its own model, unless one was opened
@@ -367,7 +369,7 @@ function frame(now) {
   if (size.x !== w || size.y !== h) renderer.setSize(w, h, false), (camera.aspect = w / h), camera.updateProjectionMatrix();
   if (S.parts) {
     const p = pose(dt);
-    if (S.breast) S.breast.update(dt, p), S.normals.forEach(n => n.update());
+    S.breast?.update(dt, p);
   }
   if (flat.kind) flat.fit(w / h), flat.follow(body.matrixWorld, slide.target), slide.update(), eye().updateMatrixWorld();
   else glide(dt), orbit.update();

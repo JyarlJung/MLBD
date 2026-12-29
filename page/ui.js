@@ -1,4 +1,6 @@
 // The small parts all pages are made of.
+import { nearest, track } from "../runtime/limits.js";
+
 const LANGS = ["en", "ko", "ja"], KEY = "mlbd-language";
 const kept = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 
@@ -16,14 +18,24 @@ export function language(text, changed) {
   return l;
 }
 
-export function slider(label, [min, max, step], value, set, show = String) {
-  const l = document.createElement("label"), s = document.createElement("span"), o = document.createElement("output"), i = Object.assign(document.createElement("input"), { type: "range", min, max, step, value });
+// ok(value): may it be that now? The thumb goes as far as it may, the rest of the track is dim; renew(value) when what it depends on changed
+export function slider(label, [min, max, step], value, set, show = String, ok = null) {
+  const l = document.createElement("label"), s = document.createElement("span"), o = document.createElement("output"), i = Object.assign(document.createElement("input"), { type: "range", min, max, step, value }), rail = Object.assign(document.createElement("span"), { className: "rail" });
   (l.className = "slide"), (s.textContent = label), (o.textContent = show(+value));
-  i.addEventListener("input", () => ((o.textContent = show(+i.value)), set(+i.value)));
-  l.append(s, i, o);
+  i.addEventListener("input", () => {
+    const v = ok ? nearest(ok, +i.value, [min, max, step]) : +i.value;
+    if (v !== +i.value) i.value = v;
+    (o.textContent = show(v)), set(v);
+  });
+  if (ok) (l.renew = (v = +i.value) => ((i.value = v), (o.textContent = show(v)), (rail.style.background = track(ok, [min, max, step], "var(--closed)", 8)))), l.renew();
+  l.append(s, ok ? (rail.append(i), rail) : i, o);
   return l;
 }
-export const choice = (label, values, value, set, show) => slider(label, [0, values.length - 1, 1], values.indexOf(value), i => set(values[i]), i => show(values[i])); // a slider over baked values
+export function choice(label, values, value, set, show, ok = null) { // a slider over baked values
+  const l = slider(label, [0, values.length - 1, 1], values.indexOf(value), i => set(values[i]), i => show(values[i]), ok && (i => ok(values[i]))), { renew } = l;
+  if (ok) l.renew = v => renew(values.indexOf(v));
+  return l;
+}
 export function check(label, on, set) {
   const l = document.createElement("label"), i = Object.assign(document.createElement("input"), { type: "checkbox", checked: on });
   (l.className = "check"), i.addEventListener("change", () => set(i.checked)), l.append(i, label);

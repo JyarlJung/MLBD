@@ -1,21 +1,20 @@
-// The model's skin on a character: the places where the GPU solves the contact, moved with the state here too, for what comes up
-// to the breasts (a hand, a plate). Places and moves in the turn's frame (bake.js upright)
+// The skin the contact is solved on, on a character, for what comes up to the breasts: a hand, a plate. Places and moves in the turn's
+// frame (carrier.js)
 export class Skin {
-  // s: the arrays of weights/*.gpu.json; count: its entries per breast; layer: Baker.layer() of them
-  constructor({ J, room, away }, count, { y, X }) {
-    Object.assign(this, { J, away, X, count, room0: room, N: room.length, nq: J.length / room.length / 3, base: Float64Array.from(y), S: Float64Array.from(y), room: Float64Array.from(room) });
+  constructor(contact, { a: { room, away } }, { y, X }) { // contact: Contact; the model's contact file; layer: Carrier.layer()
+    Object.assign(this, { contact, away, X, room0: room, N: room.length, half: contact.half, base: Float64Array.from(y), S: Float64Array.from(y), room: Float64Array.from(room) });
   }
 
   place(q) { // S: the places at the state q, room: how far they may still go toward the ribs
-    const { N, nq, J, S, base, room, room0, X, away } = this;
-    for (let i = 0, o = 0; i < 3 * N; i++) { let s = base[i]; for (let k = 0; k < nq; k++, o++) s += J[o] * q[k]; S[i] = s; }
+    const { N, S, base, room, room0, X, away } = this, d = this.contact.J.run(q);
+    for (let i = 0; i < 3 * N; i++) S[i] = base[i] + d[i];
     for (let p = 0, i = 0; p < N; p++, i += 3) room[p] = Math.max(room0[p] + away[i] * (S[i] - X[i]) + away[i + 1] * (S[i + 1] - X[i + 1]) + away[i + 2] * (S[i + 2] - X[i + 2]), 0);
   }
 
   tip(side) { // the standing breast's foremost place; 0: left, 1: right
-    const { base: B, count } = this;
-    let at = side * count[0];
-    for (let p = at; p < side * count[0] + count[side]; p++) if (B[3 * p + 1] > B[3 * at + 1]) at = p;
+    const { base: B, half, N } = this;
+    let at = side * half;
+    for (let p = at; p < (side ? N : half); p++) if (B[3 * p + 1] > B[3 * at + 1]) at = p;
     return B.subarray(3 * at, 3 * at + 3);
   }
 

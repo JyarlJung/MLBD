@@ -1,13 +1,17 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { check, choice, language, radios as radiosOf, slider } from "../page/ui.js";
+import { check, choice, language, mm, radios as radiosOf, slider } from "../page/ui.js";
 import { Actor, openCharacter } from "../runtime/actor.js";
 import { braSettings } from "../runtime/breast.js";
-import { readSkin } from "../runtime/gpu.js";
+import { readContact } from "../runtime/contact.js";
+import { readPress } from "../runtime/cuppress.js";
+import { CupView } from "../runtime/cupview.js";
 import { modelOf, readModels } from "../runtime/models.js";
 import { put, take } from "../runtime/handoff.js";
 import { readPackage } from "../runtime/package.js";
+import { LINING, USUAL, carries, fits, share } from "../runtime/shape.js";
 import { Touch } from "../runtime/touch.js";
+import { Brush } from "./src/brush.js";
 import { readClips } from "./src/clips.js";
 import { MAIN, readHumanoid } from "./src/humanoid.js";
 import { LagView } from "./src/lagview.js";
@@ -21,7 +25,7 @@ import { TEXT } from "./text.js";
 
 const $ = id => document.getElementById(id), L = language(TEXT, words), { t } = L;
 const LAG = { on: true, hz: 2.5, zeta: 0.5, trav: 1, mix: 0.5, axes: [1, 0, 0], rotAxes: [0, 0, 0] }, KEY = "mlbd-animation", SHADER = "mlbd-shader"; // LAG: DelayLayer.p
-const S = { torsos: [], torso: null, playing: true, time: 0, rate: 1, tool: "none", bra: braSettings(), lag: { ...LAG }, lagView: { on: false, times: 3, open: false }, finger: { sizeMm: 25, depthMm: 30, stiff: 5e5 }, on: true, net: true, note: null,
+const S = { torsos: [], torso: null, playing: true, time: 0, rate: 1, tool: "none", bra: braSettings(), lag: { ...LAG }, lagView: { on: false, times: 3, open: false }, finger: { sizeMm: 25, depthMm: 30, stiff: 5e5 }, on: true, net: true, note: null, lift: 40, cupOpen: true, edge: { depth: 1.5 }, cupView: false, cups: null, brush: null, ink: { on: false, mode: "less", radius: 0.02, strength: 0.5, both: true, look: true, at: null, was: null }, // ink: at: the last dab of the stroke
   sets: [], set: null, find: "", at: "", mine: null, clips: [], clip: null, clipNote: null, fixes: new Map(),
   shaders: [], shader: "", shading: null, shaderNote: null }; // at: the playing file's address, "mine" (the opened file) or "" (the pose at rest)
 
@@ -35,11 +39,10 @@ orbit.enableDamping = true;
 
 const get = async (url, type = "arrayBuffer") => { const r = await fetch(url); if (!r.ok) throw new Error(`${url} ${r.status}`); return r[type](); };
 const models = readModels(), loaded = new Map();
-async function builtin(about) { // the built-in model the file was baked with, else the usual one -> { pkg, skin }, each read once
-  const list = await models, { url } = modelOf(list, about) ?? list[0];
-  if (!loaded.has(url)) loaded.set(url, { pkg: get(url).then(readPackage), skin: readSkin(url).catch(e => (console.error(e), null)) });
-  const { pkg, skin } = loaded.get(url);
-  try { return { pkg: await pkg, skin: await skin }; } catch (e) { loaded.delete(url); throw e; }
+async function builtin(about) { // the built-in model the file was baked with, else the usual one -> { pkg, skin, press }, each read once
+  const list = await models, m = modelOf(list, about) ?? list[0], { url } = m;
+  if (!loaded.has(url)) { const pkg = get(url).then(readPackage), none = e => (console.error(e), null); loaded.set(url, Promise.all([pkg, readContact(url).catch(none), (m.press ? readPress(url) : Promise.resolve(null)).catch(none)])); }
+  try { const [pkg, skin, press] = await loaded.get(url); return { pkg, skin, press }; } catch (e) { loaded.delete(url); throw e; }
 }
 
 // ---- a file ----
@@ -56,18 +59,19 @@ async function open(buffer, name, pkg = null, torso = null) { // torso: of S.tor
     S.body = await readHumanoid(character.root, character.parser);
     if (own !== turn) return;
     if (!about) return go(), say(() => t("bare")), ($("bake").hidden = false), void shade();
-    const known = await builtin(about).catch(e => { if (pkg) return { skin: null }; throw e; });
+    const known = await builtin(about).catch(e => { if (pkg) return {}; throw e; });
+    if (own !== turn) return;
     pkg ??= known.pkg;
-    const actor = await Actor.create(opened, pkg, known.skin, S.bra);
-    if (own !== turn) return actor.dispose();
+    const actor = Actor.create(opened, pkg, renderer, { skin: known.skin, press: known.press, bra: S.bra, edge: S.edge });
     go();
-    Object.assign(S, { actor, frame: actor.frame }), Object.assign(S.bra, pkg.man.bra.worn), Object.assign(actor.breast.lag.p, S.lag);
-    S.hand = new Touch(actor.parts.map((p, i) => ({ position: Float32Array.from(p.p), normal: chestNormals(p), index: p.triangles, share: actor.share[i] })), S.finger);
+    Object.assign(S, { actor, frame: actor.frame }), Object.assign(S.bra, pkg.man.bra.worn, { shape: pkg.man.shape ? { ...USUAL } : null }), (S.lift = S.bra.lift), Object.assign(actor.breast.lag.p, S.lag);
+    S.hand = new Touch(actor.parts.map(p => ({ position: Float32Array.from(p.p), normal: chestNormals(p), index: p.triangles, share: p.share })), S.finger);
     plate.size(actor.breast.pkg.man.touch ?? 1), lagView.on(S.hand.parts), actor.chest.add(S.hand.mesh, plate.mesh, lagView.lines), scene.add(actor.chest), actor.enable(S.on);
     actor.breast.colliders = () => { if (S.tool === "wall") plate.collide(actor.breast, actor.turn, S.finger.stiff); if (S.tool === "touch") S.hand.collide(actor.breast); };
+    if (actor.page.press && actor.parts.every(p => p.paint)) (S.brush = new Brush(actor.page.press, actor.parts.map((p, i) => ({ q: p.q, paint: p.paint, normal: S.hand.parts[i].normal })), actor.about)), actor.chest.add(S.brush.ring);
     await shade();
     if (own !== turn) return;
-    look(false), say(() => [t("moving", actor.vertices), actor.host?.missed > 0.1 * actor.host?.skin.N ? t("missed") : "", actor.contact || actor.fault ? "" : t("noGpu"), actor.fault ? trouble(actor.fault) : ""].filter(Boolean).join(" "), !!actor.fault);
+    look(false), say(() => [t("moving", actor.vertices), actor.missed ? t("missed") : "", actor.contact ? "" : t("noContact")].filter(Boolean).join(" "));
   } catch (e) {
     if (own !== turn) return;
     go(), console.error(e), say(() => (TEXT.en[`bad_${e.kind}`] ? t(`bad_${e.kind}`, e.about?.model) : `${name}: ${e.message}`), true);
@@ -75,8 +79,9 @@ async function open(buffer, name, pkg = null, torso = null) { // torso: of S.tor
   }
 }
 function close() {
+  leave();
   unshade();
-  S.hand?.dispose(), plate.stop(), S.retarget?.dispose();
+  S.hand?.dispose(), plate.stop(), S.retarget?.dispose(), S.cups?.dispose(), S.brush?.dispose(), (S.cups = S.brush = S.ink.at = null);
   if (S.actor) S.actor.dispose(); else S.character?.root.removeFromParent();
   Object.assign(S, { actor: null, character: null, hand: null, body: null, retarget: null }), ($("bake").hidden = $("weights").hidden = true);
 }
@@ -131,7 +136,7 @@ function use(clip) { (S.clip = clip), act(), panel(); }
 const go = () => ((S.still = false), act()); // S.still: a file is being opened. Its rest pose is read from the bones, so nothing may move them before that
 function act() { // the clip on the character; without one it stands as it is in its file
   S.retarget?.dispose(), Object.assign(S, { retarget: null, clipNote: null }), restart();
-  if (!S.clip || !S.body || S.still) return;
+  if (!S.clip || !S.body || S.still || S.ink.on) return;
   const { body: from } = S.clip.rig, lacks = !S.body.complete ? "mesh" : !from.complete ? "clip" : null;
   if (lacks) return void (S.clipNote = () => t(`lacks_${lacks}`));
   S.body.root.updateWorldMatrix(true, true), (S.retarget = new Retarget(S.clip, S.body));
@@ -151,7 +156,10 @@ function rig(label, body, set) { // which bone is which part, to be corrected
 
 // ---- the shader ----
 let shades = 0, waiting = false, making = Promise.resolve(); // which choice is the last one; waiting: nothing is drawn while a shader is being made, one at a time
-function unshade() { shades++, S.shading?.stop(), (S.shading = S.shaderNote = null), (waiting = false); }
+function unshade() {
+  S.cups?.dispose(), (S.cups = null); // a shader must not take its mesh for one of the character's
+  shades++, S.shading?.stop(), (S.shading = S.shaderNote = null), (waiting = false);
+}
 async function shade(url = S.shader) { // "": the materials of the file
   unshade(), (S.shader = url), (waiting = true);
   const own = shades, { character } = S, before = making;
@@ -191,28 +199,51 @@ function point(e) {
   ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera);
 }
 const onPlate = e => S.tool === "wall" && plate.mesh.visible && (point(e), ray.intersectObject(plate.mesh, false).length > 0);
-function onSkin(e) { // the breasts' skin, at rest in the chest's frame
-  if (S.tool !== "touch" || !S.hand) return false;
+function skin(e) { // what the pointer meets of the meshes that move, at rest in the chest's frame
   point(e);
   const own = new THREE.Raycaster();
   own.ray.copy(ray.ray).applyMatrix4(S.actor.chest.matrixWorld.clone().invert());
-  return own.intersectObjects(S.hand.parts.map(p => p.mesh), false).length > 0 || ray.intersectObject(S.hand.mesh, true).length > 0;
+  return own.intersectObjects(S.hand.parts.map(p => p.mesh), false)[0];
+}
+const onSkin = e => S.tool === "touch" && !!S.hand && (!!skin(e) || ray.intersectObject(S.hand.mesh, true).length > 0);
+const inking = () => S.ink.on && S.on && !!S.brush;
+function paint(on) { // painting is a mode of its own: only the brush on the panel, the character as it stands in its file, in a bra. Then all as before
+  if (!on) leave(); else (S.ink.was = { time: S.time, bra: S.bra.on, depth: S.edge.depth }), (S.ink.on = S.bra.on = true), (S.edge.depth ||= 1.5);
+  const { time } = S;
+  S.brush.ring.visible = false, act(), (S.time = time), pick("none"), ($("pages").scrollTop = 0);
+}
+function leave() {
+  const { was } = S.ink;
+  if (was) (S.ink.on = false), (S.ink.was = null), (S.time = was.time), (S.bra.on = was.bra), (S.edge.depth = was.depth);
+}
+function stroke(e, first = false) { // dabs along the way, a quarter of the brush apart. -> is it on a breast?
+  const { ink, brush } = S, h = skin(e), { share } = S.hand.parts.find(p => p.mesh === h?.object) ?? {};
+  if (!(brush.ring.visible = !!h && [h.face.a, h.face.b, h.face.c].some(v => share[v] > 0))) return false;
+  const n = h.face.normal.clone(), p = h.point.toArray();
+  if (n.dot(ray.ray.direction.clone().transformDirection(S.actor.chest.matrixWorld.clone().invert())) > 0) n.negate(); // the side that is seen
+  brush.aim(p, n.toArray(), ink.radius);
+  if (first) brush.begin(); else if (!ink.at || Math.hypot(...p.map((v, i) => v - ink.at[i])) < ink.radius / 4) return true;
+  brush.dab(p, n.toArray(), ink), (ink.at = p);
+  return true;
 }
 canvas.addEventListener("pointerdown", e => {
   if (onPlate(e)) (pull = { at: [e.clientX, e.clientY], from: plate.depthMm, per: plate.perPixel(S.actor.chest, camera, canvas.clientWidth, canvas.clientHeight) }), (canvas.style.cursor = "grabbing");
+  else if (inking() && e.isPrimary && !e.button && stroke(e, true)) ;
   else if (onSkin(e)) S.hand.aim(ray.ray, S.actor.chest.matrixWorld), (S.hand.held = true);
   else return;
   (orbit.enabled = false), canvas.setPointerCapture(e.pointerId);
 }, true);
 canvas.addEventListener("pointermove", e => {
   if (pull) return (plate.depthMm = Math.round(Math.min(Math.max(pull.from + (e.clientX - pull.at[0]) * pull.per[0] + (e.clientY - pull.at[1]) * pull.per[1], 0), plate.deepest))), void depth();
+  if (inking() && e.isPrimary && (S.ink.at || !e.buttons)) return void stroke(e);
   if (S.tool === "touch" && S.hand && (S.hand.held || !e.buttons)) point(e), S.hand.aim(ray.ray, S.actor.chest.matrixWorld);
   if (!e.buttons) canvas.style.cursor = onPlate(e) ? "grab" : "";
 });
-for (const n of ["pointerup", "pointercancel"]) canvas.addEventListener(n, () => ((pull = null), S.hand && (S.hand.held = false), (canvas.style.cursor = ""), (orbit.enabled = true)));
+for (const n of ["pointerup", "pointercancel"]) canvas.addEventListener(n, () => (S.ink.at && ((S.ink.at = null), panel()), (pull = null), S.hand && (S.hand.held = false), (canvas.style.cursor = ""), (orbit.enabled = true)));
+
+canvas.addEventListener("pointerleave", () => S.brush && (S.brush.ring.visible = false));
 
 // ---- the panel ----
-const trouble = e => (e.kind === "gpu" ? t("wrongGpu", `${e.gpu} / ${e.stage}`) : t("lostGpu", e.message)); // why the contact is off
 function say(note, bad = false) { (S.note = note), (S.bad = bad), panel(); }
 const radios = (id, names, now, set, off = () => false) => radiosOf($(id), id, names.map(n => [n, t(`${id}_${n}`), off(n)]), now, set);
 function restart() { (S.time = 0), S.actor?.breast.reset(); }
@@ -225,11 +256,12 @@ function press() { // on a log scale: the slider holds the power of ten
 function panel() {
   const { actor, bra, lag } = S, there = { file: !!S.character, breast: !!actor };
   if (S.tool !== "none" && actor && !actor.contact) S.tool = "none";
-  document.querySelectorAll("[data-on]").forEach(e => (e.hidden = !there[e.dataset.on])), ($("empty").hidden = !!S.name);
+  document.querySelectorAll("#pages section").forEach(e => (e.hidden = e.id === "inkPage" ? !inking() : inking() || (!!e.dataset.on && !there[e.dataset.on]))), ($("empty").hidden = !!S.name);
+  $("ink").replaceChildren(...(inking() ? inks() : []));
   const own = S.torso ? null : S.name;
   $("fileName").textContent = own || t("open"), $("fileName").parentElement.classList.toggle("on", !!own);
   $("torsos").replaceChildren(...S.torsos.map(m => {
-    const b = Object.assign(document.createElement("button"), { type: "button", textContent: t("torso"), ariaPressed: `${S.torso === m}` });
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: m.trial ? `${t("torso")} (${m.name})` : t("torso"), ariaPressed: `${S.torso === m}` });
     return b.addEventListener("click", () => torso(m)), b;
   }));
   ($("note").textContent = S.note?.() ?? ""), $("note").classList.toggle("bad", S.bad);
@@ -245,15 +277,44 @@ function panel() {
   radios("contact", ["none", "wall", "touch"], S.tool, pick, n => n !== "none" && !actor?.contact);
   ($("hint").textContent = S.character ? t("hint") : ""), depth(), press();
   if (actor) {
-    const { lifts } = actor.breast.pkg.man.bra, holds = ["hold", "press"].map(k => slider(t(k), [0, 30, 1], bra[k], v => (bra[k] = v), v => `${v} kPa/m`));
+    const { pkg } = actor.breast, { lifts } = pkg.man.bra, any = !!pkg.man.shape, holds = ["hold", "press"].map(k => slider(t(k), [0, 30, 1], bra[k], v => (bra[k] = v), v => `${v} kPa/m`));
     const worn = () => holds.forEach(l => (l.querySelector("input").disabled = !bra.on)); // a lift of 0: no bra, so nothing holds or presses
+    const most = () => (any ? carries(pkg, share(pkg, bra.shape)) : Infinity); // a small cup carries less
+    const lift = choice(t("lift"), [0, ...lifts], bra.on ? bra.lift : 0, v => ((bra.on = v > 0), v && (bra.lift = S.lift = v), worn()), v => `${v} %`, v => v <= most());
+    const fit = () => ((bra.lift = Math.max(...lifts.filter(v => v <= Math.min(S.lift, most())))), lift.renew(bra.on ? bra.lift : 0)); // the lift set by hand comes back with a larger cup
     worn();
     $("breast").replaceChildren(check(t("on"), S.on, v => ((S.on = v), pick("none"), actor.enable(v), panel())),
-      ...(S.on ? [choice(t("lift"), [0, ...lifts], bra.on ? bra.lift : 0, v => ((bra.on = v > 0), v && (bra.lift = v), worn()), v => `${v} %`), ...holds,
+      ...(S.on ? [lift, ...holds, ...(any ? cups(fit) : S.brush ? painted() : []),
         check(t("lag"), lag.on, v => ((lag.on = v), delay(true), panel())), ...(lag.on ? delays() : []), check(t("net"), S.net, v => (S.net = v))] : []));
   }
   const license = actor?.about.license;
   $("license").textContent = license ? (license === "private" ? t("unshared") : t("license", license)) : "";
+}
+function cups(lift) { // the shape of the bra, where the model takes any. Each slider goes as far as the others let it (runtime/shape.js)
+  const { bra, edge } = S, { pkg } = S.actor.breast, units = { angle: "°", tilt: "°" }, steps = { up: 0.5, gather: 0.5 };
+  const all = Object.entries({ ...pkg.man.shape.range, lining: LINING }).map(([k, [lo, hi]]) => slider(t(`cup_${k}`), [lo, hi, steps[k] ?? 1], bra.shape[k], v => {
+    (bra.shape = { ...bra.shape, [k]: v }), all.forEach(l => l.renew()), lift();
+  }, v => `${v}${units[k] ?? " mm"}`, k === "lining" ? () => true : v => fits(pkg, { ...bra.shape, [k]: v })));
+  const box = Object.assign(document.createElement("details"), { open: S.cupOpen });
+  box.append(Object.assign(document.createElement("summary"), { textContent: t("cup") }), ...all), box.addEventListener("toggle", () => (S.cupOpen = box.open));
+  return [box, slider(t("edge"), [0, 4, 0.1], edge.depth, v => (edge.depth = v), v => `${v} mm`), check(t("cup_view"), S.cupView, v => (S.cupView = v)), ...(S.brush ? [button("ink", () => paint(true))] : [])];
+}
+function painted() { // of a model with one cup: what is painted is what it covers
+  const { edge } = S;
+  return [slider(t("edge"), [0, 4, 0.1], edge.depth, v => (edge.depth = v), v => `${v} mm`), button("ink", () => paint(true))];
+}
+function button(k, run, off = false) { const b = Object.assign(document.createElement("button"), { type: "button", textContent: t(k), disabled: off }); return b.addEventListener("click", run), b; }
+function inks() { // how much of the press shows, by hand (src/brush.js)
+  const { ink, brush } = S, row = (...l) => { const e = Object.assign(document.createElement("div"), { className: "row" }); return e.append(...l), e; };
+  const modes = Object.assign(document.createElement("div"), { className: "tools" });
+  radiosOf(modes, "inkMode", ["less", "more", "usual"].map(k => [k, t(`${S.actor.page.press.free ? "area" : "ink"}_${k}`)]), ink.mode, k => (ink.mode = k));
+  return [modes, slider(t("ink_size"), [0.005, 0.06, 0.001], ink.radius, v => (ink.radius = v), mm), slider(t("ink_strength"), [0.1, 1, 0.05], ink.strength, v => (ink.strength = v), v => `${Math.round(100 * v)} %`),
+    row(check(t("ink_both"), ink.both, v => (ink.both = v)), check(t("ink_look"), ink.look, v => (ink.look = v))),
+    row(button("ink_undo", () => (brush.undo(), panel()), !brush.past.length), button("ink_clear", () => (brush.clear(), panel())), ...(S.actor.page.press.free ? [button("area_none", () => (brush.clear(1), panel()))] : []), button("ink_save", save)), Object.assign(button("ink_done", () => paint(false)), { className: "main" })];
+}
+function save() { // the file as it was opened, with what is painted
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([S.actor.painted(S.buffer)], { type: "model/gltf-binary" })), download: S.name });
+  a.click(), setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
 }
 function delay(again) { Object.assign(S.actor.breast.lag.p, S.lag), again && S.actor.breast.reset(); } // again: from rest, after a change of the filter
 function delays() { // everything the delay layer can be set to
@@ -290,9 +351,8 @@ function picker() { // the set, the search, the file; the clip where a file has 
 function words() { panel(); }
 
 // ---- a frame ----
-let before = performance.now(), running = null; // one at a time: the GPU's answer may take longer than the screen's
-const frame = now => (running ??= draw(now).catch(e => { console.error(e); if (S.actor?.breast.gpu) S.actor.breast.useGpu(null), S.actor.breast.reset(), pick("none"), say(() => trouble(e), true); }).finally(() => (running = null)));
-async function draw(now) {
+let before = performance.now();
+function frame(now) {
   const dt = Math.min(Math.max(now - before, 0) / 1000, 0.1) * S.rate, { clientWidth: w, clientHeight: h } = canvas.parentElement, size = renderer.getSize(new THREE.Vector2());
   before = now;
   if (size.x !== w || size.y !== h) renderer.setSize(w, h, false), (camera.aspect = w / h), camera.updateProjectionMatrix();
@@ -301,11 +361,16 @@ async function draw(now) {
   if (actor) {
     if (S.tool === "wall") plate.move(dt);
     if (S.tool === "touch") S.hand.move(dt);
-    actor.breast.watched = S.net && S.on;
-    await actor.update(dt), netView.draw(actor.breast.seen, actor.breast.pkg, dt);
-    if ((lagView.lines.visible = S.on && S.lag.on && S.lagView.on)) lagView.update(actor.breast, S.lagView.times);
+    S.edge.painting = inking();
+    actor.breast.watched = S.net && S.on && !inking();
+    actor.update(dt);
+    netView.draw(actor.breast.seen, actor.breast.pkg, dt);
+    const heat = inking() && S.ink.look;
+    if ((heat || (S.cupView && S.on && actor.breast.pkg.man.shape)) && !waiting) S.cups ??= new CupView(actor.parts, actor.breast.pkg);
+    if (heat) S.cups?.show(actor.page.press.parts); else S.cups?.update(actor.breast.worn, S.cupView && S.on);
+    if ((lagView.lines.visible = S.on && S.lag.on && S.lagView.on && !inking())) lagView.update(actor.breast, S.lagView.times);
   }
-  netView.show(!!S.actor && S.net && S.on), orbit.update(), shaded(dt);
+  netView.show(!!S.actor && S.net && S.on && !inking()), orbit.update(), shaded(dt);
 }
 function step(dt) { // the character's motion
   const { retarget: r } = S;
@@ -315,13 +380,13 @@ function step(dt) { // the character's motion
   r.pose(S.time);
 }
 L.write(), panel(), renderer.setAnimationLoop(frame);
-window.mlbd = { S, open, mine, play, shade, frame, draw, renderer, scene, camera, orbit, plate, lagView, netView };
+window.mlbd = { S, open, mine, play, shade, frame, renderer, scene, camera, orbit, plate, lagView, netView };
 readSets().then(sets => { // the last one played, or the first that sounds like standing
   Object.assign(S, { sets, set: sets[0] ?? null });
   const files = sets.flatMap(s => s.files), last = localStorage.getItem(KEY), f = last === "" ? null : files.find(f => f.url === last) ?? files.find(f => /idle_?loop/i.test(f.name)) ?? files.find(f => /idle|stand/i.test(f.name)) ?? files[0];
   if (f && !S.at) (S.set = sets.find(s => s.files.includes(f))), play(f.url); else panel();
 });
-models.then(list => ((S.torsos = list.filter(m => m.torso?.baked)), panel())).catch(e => console.error(e));
+models.then(list => ((S.torsos = list.filter(m => m.torso?.baked && !m.trial)), panel())).catch(e => console.error(e));
 S.shaders = await readShaders();
 if (S.shaders.some(s => s.url === localStorage.getItem(SHADER))) S.shader = localStorage.getItem(SHADER);
 panel();

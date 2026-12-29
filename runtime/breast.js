@@ -1,29 +1,28 @@
 // The runtime: chest motion in, moved vertices out. The dynamics carry the whole shape, there is no quasi-static network.
 //   per fixed step (1/60 s)   delay layer (lag.js) -> input filter -> linear step q_lin = A q0 + B q-1 + S (inertia + gravity + bra) -> the bra's
-//                             stabilisation -> (GPU) contact's answer -> + MLP(state, motion)
-//   per frame                 state -> one coefficient per shape of a breast x the baked vectors, contact dent
+//                             stabilisation -> the contact's answer (contact.js) -> + MLP(state, motion)
+//   per frame                 state -> the moves of the model's own skin and the dents in it (nodes.js) -> the page's vertices (feedback.js)
 // The state q: these numbers, left breast first. 0 = the mesh as it is, standing in the normal bra; without a bra it sags.
-// Everything the step needs is in the chest's own frame.
-// With useGpu() the step and the vertices are the GPU's (gpu.js); the clock and the filter stay here, update() is a promise. The contact
-// is only there, solved on every vertex of the model's skin: without WebGPU the breasts move but nothing presses them.
+// Everything the step needs is in the chest's own frame. The CPU does it all but the vertices, and nothing waits for the GPU.
 import { Matrix4 } from "three";
-import { HoldBra } from "./bra.js";
 import { limitSide } from "./clavicle.js";
 import { DynFilter } from "./filter.js";
-import { MAX, STRIDE } from "./gpu/near.js";
 import { DelayLayer } from "./lag.js";
 import { linear, motion } from "./motion.js";
+import { MAX, STRIDE } from "./near.js";
+import { Nodes } from "./nodes.js";
+import { fitted } from "./shape.js";
 import { SimdMLP } from "./simd.js";
 
 const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], G = 9.81;
 const CHANGE = 0.2; // s: one bra lets go while the next takes hold
 
-// lift: % of a breast's weight; hold, press: kPa/m on what hangs below, stands above
-export const braSettings = () => ({ on: true, lift: 40, hold: 10, press: 10 });
+// lift: % of a breast's weight; hold, press: kPa/m on what hangs below, stands above; shape: the cup's, of a model that takes any (shape.js)
+export const braSettings = () => ({ on: true, lift: 40, hold: 10, press: 10, shape: null });
 
 export class Breast {
-  // parts: [{ position, normal (BufferAttributes), L: { idx, delta (in their space) }, R }]; turn { A, b, Ai }: the bake's; bra: settings (braSettings), read every step
-  constructor(pkg, parts, { turn: { A, b, Ai } }, bra = braSettings()) {
+  // turn { A, b, Ai }: the bake's; bra: settings (braSettings), read every step; made: the character's own nodes (nodes.js), if any
+  constructor(pkg, { turn: { A, b, Ai } }, bra = braSettings(), made = null) {
     const { man, a } = (this.pkg = pkg);
     Object.assign(this, { h: man.h, K: man.modes, bra });
     this.net = new SimdMLP(["0", "2", "4"].map(i => ({ W: a[`dyn.${i}.weight`], b: a[`dyn.${i}.bias`], m: pkg.shape(`dyn.${i}.weight`)[1] })));
@@ -31,10 +30,10 @@ export class Breast {
     this.filter = new DynFilter(man.filter);
     (this.lag = new DelayLayer(man.filter)), (this.lag.p.on = true);
     this.stand = [man.stand, man.stand.map((r, i) => r.map((v, j) => ((i === 2) !== (j === 2) ? -v : v)))]; // the clavicles, standing
-    this.parts = parts.map(p => ({ ...p, rest: p.position.array.slice() }));
+    (this.nodes = new Nodes(pkg, made)), (this.contact = null), (this.page = null); // Contact, Feedback: the host's to add
     this.fit = new Matrix4().set(...A[0], b[0], ...A[1], b[1], ...A[2], b[2], 0, 0, 0, 1); // chest -> cup
     this.scale = 1 / Math.cbrt(new Matrix4().set(...Ai[0], 0, ...Ai[1], 0, ...Ai[2], 0, 0, 0, 0, 1).determinant());
-    (this.gpu = null), (this.watched = false), (this.seen = null); // watched: keep what the network of the last step took (x) and gave, layer by layer (y)
+    (this.watched = false), (this.seen = null); // watched: keep what the network of the last step took (x) and gave, layer by layer (y)
     this.B = new Float64Array(MAX * STRIDE);
     this.colliders = () => {}; // called once per frame: add()s what the host moves
     this.reset();
@@ -48,27 +47,22 @@ export class Breast {
   }
 
   // The chest's pose: R 3x3 rows (columns = up, front, left in the world), p. turns: the clavicles' rotations off the mesh's rest
-  // in the chest frame [left, right]; the rest counts as standing
+  // in the chest frame [left, right]; the rest counts as standing. toCup: the world -> the cup frame, for the contact
   update(dt, pose) {
-    const { h } = this;
-    this.n = 0;
+    const { h, contact } = this;
+    (this.n = 0), contact?.frame(null, this.B, 0);
     if (!this.settled) this.rest(pose);
     const from = this.last ?? pose, span = Math.min(dt, 0.1);
-    this.colliders();
-    const fixed = this.n;
+    this.colliders(), contact?.frame(pose.toCup, this.B, this.n);
     let t = Math.max(h - this.left, 0); // until the next step
-    for (; t <= span + 1e-6; t += h) (this.n = fixed), this.step(between(from, pose, span ? t / span : 1));
+    for (; t <= span + 1e-6; t += h) this.step(between(from, pose, span ? t / span : 1));
     this.left = Math.max(h - (t - span), 0);
     (this.last = pose), (this.alpha = this.left / h);
-    this.n = fixed;
-    return this.draw();
+    this.page?.write(this.nodes.shape(this.shown, contact), dt); // the state between the last two steps
   }
-
-  useGpu(host) { this.gpu = host; } // null: the CPU
 
   rest(pose) {
     for (let i = 0; i < 3; i++) this.step(pose);
-    if (this.gpu) return this.gpu.settle(), void (this.settled = true);
     for (let i = 0, d = 1; i < 90 && d > 1e-3; i++) {
       const q = this.q.slice();
       this.advance(this.hist.at(-1));
@@ -96,11 +90,11 @@ export class Breast {
   }
 
   advance(cur) { // one step with the filtered pose cur
-    if (this.gpu) return this.gpu.record(cur);
     const { h, q, qm, hist, pkg: { a, man } } = this;
     if (hist.length === 2) {
       const [Fm, F0] = hist, m = motion(cur, F0, Fm, h, { g0: man.g0 });
       const lin = this.hold(linear(this.prior, q, qm, m, this.support(cur.pull)));
+      this.contact?.step(lin);
       const dn = this.net.run([...q, ...qm, ...lin, ...m.kin, ...cur.f, ...F0.f, ...Fm.f]), r = a.q_range, n = q.length;
       if (this.watched) this.seen = this.net;
       qm.set(q);
@@ -111,12 +105,16 @@ export class Breast {
   }
 
   // ---- the bra: its force at the old state, then its stabilisation of the step's move ----
-  wear() { // the settings' bra: the baked level nearest to them
-    const { lifts } = this.pkg.man.bra, { on, lift, hold, press } = this.bra;
-    const near = (a, v) => a.reduce((b, x, i) => (Math.abs(Math.log(x / v)) < Math.abs(Math.log(a[b] / v)) ? i : b), 0), level = on ? near(lifts, lift) : -1;
-    const key = on ? `${lift} ${hold} ${press}` : "";
-    if (key === this.worn?.key) return this.worn;
-    return { level, key, lift, hold, press, bra: on ? new HoldBra(this.pkg.a, { lift, hold, press }) : null };
+  wear() { // the settings' bra
+    const { on, lift, hold, press } = this.bra, shape = this.pkg.man.shape ? this.bra.shape ?? null : null;
+    const key = on ? `${lift} ${hold} ${press}${shape ? ` ${Object.values(shape).join(" ")}` : ""}` : "";
+    if (key === this.worn?.key || key === this.refused) return this.worn;
+    this.refused = null;
+    if (!on) return { key, bra: null };
+    let own = fitted(this.pkg, { lift, hold, press, shape }, this.prior.S);
+    if (own.refused && ((this.refused = key), this.worn)) return this.worn; // no such garment: the last one stays
+    if (own.refused) own = fitted(this.pkg, { lift, hold, press, shape: null }, this.prior.S);
+    return { key, ...own };
   }
 
   fade() { // one step of a change of bras -> the share of the worn one, the rest is the old one's
@@ -135,9 +133,9 @@ export class Breast {
   }
 
   hold(lin) {
-    const { q, worn, old, ease: e, pkg: { a: { P } } } = this, n = q.length, by = level => (level < 0 ? lin : q.map((v, i) => { let s = v; for (let j = 0, o = (level * n + i) * n; j < n; j++) s += P[o + j] * (lin[j] - q[j]); return s; }));
-    const x = by(worn.level);
-    return old ? by(old.level).map((v, k) => v + e * (x[k] - v)) : x;
+    const { q, worn, old, ease: e } = this, n = q.length, by = ({ P }) => (!P ? lin : q.map((v, i) => { let s = v; for (let j = 0, o = i * n; j < n; j++) s += P[o + j] * (lin[j] - q[j]); return s; }));
+    const x = by(worn);
+    return old ? by(old).map((v, k) => v + e * (x[k] - v)) : x;
   }
 
   get shown() { // the displayed state off the mesh's own
@@ -145,21 +143,7 @@ export class Breast {
     return q.map((v, i) => qm[i] + alpha * (v - qm[i]) - q_off[i]);
   }
 
-  draw() { // the state between the last two steps onto the vertices
-    if (this.gpu) return this.gpu.frame();
-    const { K, shown } = this, c = { L: shown.subarray(0, K), R: shown.subarray(K) };
-    for (const p of this.parts) {
-      const x = p.position.array;
-      for (const s of ["L", "R"]) for (const i of p[s].idx) for (let e = 3 * i; e < 3 * i + 3; e++) x[e] = p.rest[e];
-      for (const s of ["L", "R"]) {
-        const { idx, delta } = p[s], n = idx.length;
-        for (let t = 0, o = 0; t < K; t++) for (let v = 0, w = c[s][t]; v < n; v++, o += 3) { const e = 3 * idx[v]; (x[e] += w * delta[o]), (x[e + 1] += w * delta[o + 1]), (x[e + 2] += w * delta[o + 2]); }
-      }
-      p.position.needsUpdate = true;
-    }
-  }
-
-  // ---- colliders, cup frame: rounded boxes (gpu/near.js) ----
+  // ---- colliders, cup frame: rounded boxes (near.js) ----
   add(p, r, h = [0, 0, 0], X = [1, 0, 0], Y = [0, 1, 0], k = 5e6) { // -> its number
     if (this.n < MAX) this.B.set([...p, r, ...X, ...Y, ...h, 0, k, 0], STRIDE * this.n++);
     return this.n - 1;

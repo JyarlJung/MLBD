@@ -28,12 +28,12 @@ The panel goes through five pages.
 
 ### Viewer
 
-It opens a `.glb` or `.vrm` from the baker, and can send a file without a bake there. No character is included: bring your own.
+It opens a `.glb` or `.vrm` from the baker, and can send a file without a bake there. No character is included: bring your own. Files baked with the baker of v0.2.2 or older still open, but painting the press needs a new bake.
 
 - **Motion.** Plays your own `.vrma` and `.glb` animations, at any speed up to real time. Put them in the `animations/` folder to pick them from a list, or open one file with the button. With nothing to play the character stays in its rest pose. If an animation was made for another character, the bones are paired by their names and the poses carried over; a bone that was not recognized can be chosen on the page. It plays on the spot, without facial expressions.
 - **Shading.** By default the materials of the file (three.js defaults). A shader in the `shaders/` folder can replace them; [shaders/README.md](shaders/README.md) tells how to write one.
-- **Breast motion.** Change the strength of the bra (a lift of 0% takes it off) and tune the delay layer.
-- **Contact.** Drag a plate into the body, or press it with a hand that follows the pointer. You can set how stiff they are. This needs a browser with WebGPU.
+- **Breast motion.** Change the strength of the bra (a lift of 0% takes it off) and tune the delay layer. Set how deep the cups press in, and with "Paint the press" paint where the cups cover the mesh. While you paint, the character stands in its rest pose and only the brush is shown. Save what you painted as a file (v0.2 only).
+- **Contact.** Drag a plate into the body, or press it with a hand that follows the pointer. You can set how stiff they are.
 
 Files you open are not uploaded anywhere.
 
@@ -43,7 +43,9 @@ Per breast the baker makes 36 shape keys (morph targets, blend shapes) with v0.2
 
 - **Dynamics.** Every 1/60 s a linear step `q1 = A q0 + B q-1 + S f` carries inertia and damping. A network with two hidden layers of 384 adds the nonlinear rest. So a network that outputs zero still leaves a moving, stable system. The sag of a pose comes from the same network.
 - **Bra.** A force from outside: a lift, a hold against sagging and a press against flying up. It can be changed or taken off without retraining.
-- **Contact.** Pressures are solved on the GPU at every vertex of the model's skin (572 per breast, 517 on the small one), with a response table from FEM for the local dent. Nothing has to be retrained for a new collider.
+- **Contact.** Pressures are solved at every vertex of the model's skin (572 per breast, 517 on the small one), with a response table from FEM for the local dent. Nothing has to be retrained for a new collider.
+- **Cup press.** The dent the cups leave in the skin. It is drawn on top and does not change the motion: where it is painted (where the cups cover), the skin goes in as a response table from FEM says, and the flesh around rises a little. The depth follows the force the bra carries; an unpainted mesh is pressed by the cup the model was trained with.
+- **Onto the mesh.** The network, the bra and the contact are solved on the CPU (WebAssembly), and the GPU moves the vertices of the mesh (WebGL2). Each vertex only holds the numbers and weights of three of the model's nodes, so more shape keys do not make the mesh cost more.
 - **Input filter and delay layer.** Accelerations beyond what the model was trained on are compressed smoothly, and a frame that lags a little behind the chest softens the motion. The delay layer can be turned off.
 - **Baker.** Each vertex goes through the placement into the model's space and takes the motion of the nearest place on the skin of the model's own torso. Skin weights are only used to let the motion run out toward the arms and the neck. The pitch of the placement only decides where the model lies, not the direction it swings in.
 
@@ -53,25 +55,28 @@ The right breast is the left one mirrored. Both are solved in one state, so they
 |---|---|
 | `baker/`, `viewer/`, `index.html`, `page/` | the baker, the viewer, the first page, their shared style. The baker and the viewer never call each other; only the baked file connects them |
 | `baker/src/` | the bake, automatic fit, placement files, drawing the bones and the rib cage, flat views |
-| `viewer/src/` | the list of `animations/`, reading and retargeting animations, see-through clothes, changing shaders, the plate, showing the delay layer |
+| `viewer/src/` | the list of `animations/`, reading and retargeting animations, see-through clothes, changing shaders, the plate, showing the delay layer, painting the press |
 | `shaders/` | how to write a shader for the viewer |
 | `runtime/actor.js` | opens a baked character and makes it follow its bones; the place to start a port to an engine |
 | `runtime/breast.js` | the chest's pose in, vertices out |
-| `runtime/gpu.js`, `runtime/gpu/`, `runtime/contact.js` | on the GPU: the step, the bra, contact, vertices; tying the places of the contact to the bones |
+| `runtime/nodes.js`, `linear.js`, `simd.js` | from the values of the shape keys to the moves of the model's nodes; matrix products |
+| `runtime/contact.js`, `near.js` | contact: solving the pressures, finding the nearest triangle |
+| `runtime/feedback.js` | the nodes' moves to the vertices and normals of the mesh (WebGL2) |
+| `runtime/cuppress.js`, `cupview.js`, `shape.js` | the dent of the cups, showing how much is painted, the cups of models whose bra shape can change (not the published ones) |
 | `runtime/bra.js`, `runtime/touch.js` | the bra, the hand that follows the pointer |
 | `runtime/filter.js`, `lag.js`, `motion.js`, `clavicle.js` | input filter, delay layer, a step's motion inputs, clavicle limit |
 | `runtime/carrier.js`, `skin.js` | moving the motion from the model's skin to a mesh |
-| `runtime/file.js`, `package.js`, `character.js`, `normals.js` | writes and reads the shape keys of a `.glb` or `.vrm`, reads the model file and the character, updates normals |
+| `runtime/file.js`, `package.js`, `character.js` | writes and reads the nodes and shape keys of a `.glb` or `.vrm`, reads the model file and the character |
 
-`weights/mlbd-v0.2.safetensors` and `mlbd-v0.2-s.safetensors` are standard safetensors files. Each holds the network, the shape keys and the bra as tensors, and the settings as JSON in the metadata field `mlbd`. The data for contact is beside it, in the `.gpu.json` and `.gpu.bin` of the same name. Other safetensors models do not fit: the baker needs these tensors.
+`weights/mlbd-v0.2.safetensors` and `mlbd-v0.2-s.safetensors` are standard safetensors files. Each holds the network, the shape keys and the bra as tensors, and the settings as JSON in the metadata field `mlbd`. The data for contact is beside it, in the `.contact.json` and `.contact.bin` of the same name, and the cup press of v0.2 in its `.press.bin`. Other safetensors models do not fit: the baker needs these tensors.
 
 ## Limits
 
 - The models were trained on one body shape in two sizes (about 430 and 210 cm³ per breast). Placing one on a very different body scales the motion but not the physics. There is nothing between the two sizes.
 - In large turns the small model's lowest point stays higher than in the FEM simulation.
-- Contact covers the breasts only and needs WebGPU. Without it only the motion and the bra are computed. Something pressed in very deep goes through.
+- Contact covers the breasts only. Something pressed in very deep goes through.
 - The breasts touching each other is not solved separately.
-- The export holds the shape keys (`MLBD_L_…`, `MLBD_R_…`), not the motion. An engine still needs its own port of the runtime. A key at 1 moves its strongest point 10 mm; the runtime's coefficients times `unit` give the key values. `unit`, the placement and the three bones are in the file's top-level `extras.mlbd`.
+- The export holds the shape keys (`MLBD_L_…`, `MLBD_R_…`) and each vertex's nodes (`_MLBD_NODES`, `_MLBD_WEIGHTS`), not the motion. How much of the press is painted is the fourth number of `_MLBD_NODES`. An engine still needs its own port of the runtime. The runtime here only reads the nodes; the keys are for other programs. A key at 1 moves its strongest point 10 mm; the runtime's coefficients times `unit` give the key values. `unit`, the placement and the three bones are in the file's top-level `extras.mlbd`.
 
 ## Training data
 

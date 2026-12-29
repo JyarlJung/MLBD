@@ -27,6 +27,12 @@ export function placement(pkg, fit) {
   return { A, b: [x - A[0][0] * fit.up - A[0][1] * fit.front, y - A[1][0] * fit.up - A[1][1] * fit.front, 0] };
 }
 
+export function placed(p, { A, b }) { // places of the chest frame in the cup frame
+  const q = new Float64Array(p.length);
+  for (let i = 0; i < p.length; i += 3) q.set(apply3(A, b, p[i], p[i + 1], p[i + 2]), i);
+  return q;
+}
+
 const long = r => Math.hypot(...r);
 // A placement's turn: its sizes (or those of like, another one) without its tilt, the front points' middle in the same place
 export function upright(pkg, { A, b }, like = A) {
@@ -94,8 +100,7 @@ export class Carrier {
   // share (0..1: how far each goes with the breasts), L, R: [[vertex, place()]]; the right breast: the mirrored point's place, on the
   // left one's shapes. only: these vertices, on the left breast's shapes
   locate({ p, carried }, { A, b }, blend = BLEND, only = null) {
-    const n = p.length / 3, q = new Float64Array(p.length), share = new Float32Array(n), out = { q, share, L: [], R: [] };
-    for (let i = 0; i < n; i++) q.set(apply3(A, b, p[3 * i], p[3 * i + 1], p[3 * i + 2]), 3 * i);
+    const q = placed(p, { A, b }), share = new Float32Array(p.length / 3), out = { q, share, L: [], R: [] };
     for (const i of only ?? carried.keys()) if (carried[i] > 1e-4) for (const side of only ? ["L"] : ["L", "R"]) {
       const at = this.place([q[3 * i], q[3 * i + 1], side === "L" ? q[3 * i + 2] : -q[3 * i + 2]], blend, carried[i]);
       if (!at) continue;
@@ -106,15 +111,6 @@ export class Carrier {
   }
 
   // ---- contact ----
-  // Per mesh the vertices that take the dent of a contact: the carrier's vertices and weights
-  dents(baked) {
-    return baked.meshes.map(({ where, L, R }) => {
-      const moved = new Set([...L.idx, ...R.idx]), on = where.filter(([i]) => moved.has(i)); // only these go back to rest every frame
-      const K = Math.max(3, ...on.map(e => e[1].ids.length)), fill = a => Array.from({ length: K }, (_, k) => a[k] ?? 0);
-      return { K, idx: Int32Array.from(on, e => e[0]), ids: Int32Array.from(on.flatMap(e => fill(e[1].ids))), w: Float32Array.from(on.flatMap(e => fill(e[1].w))) };
-    });
-  }
-
   // Places X (inward normals D, side 1 left, -1 right) put on the mesh, along the normal to its outermost layer (smoothed over 12 mm):
   // S; the same in the turn's frame: y, and X as far under it as before; on: the triangle each lies on { m: mesh, ids, w }, or null
   layer(baked, meshes, X, D, side) {
@@ -153,6 +149,40 @@ export class Carrier {
     const S = Float64Array.from(P.flatMap((p, k) => p.map((v, c) => v + move[k] * nX[3 * k + c]))), y = turned(baked, S);
     return { S, y, X: y.map((v, i) => v - move[(i / 3) | 0] * nX[i]), move, on: on.map(h => h && { m: h.m, ids: [0, 1, 2].map(k => meshes[h.m].triangles[h.t + k]), w: h.w }), missed: off.filter(v => !Number.isFinite(v)).length };
   }
+}
+
+// [[vertex, place()]] -> what the page needs of them (feedback.js): idx; per one the nodes it is a mix of (4) and how much of each
+export function links(where) {
+  const n = where.length, ids = new Uint16Array(4 * n), w = new Float32Array(4 * n);
+  where.forEach(([, p], e) => p.ids.forEach((v, k) => ((ids[4 * e + k] = v), (w[4 * e + k] = p.w[k]))));
+  return { idx: Int32Array.from(where, e => e[0]), ids, w };
+}
+
+// Between the nodes the moves bend like the skin does. Mixed straight from a triangle's three corners, every bend would gather on the
+// edges of the model's triangles (9 mm): a net on a mesh that is finer than that. So each corner also brings the slope of the moves there,
+// from the nodes around it; half of what the slopes add is right for anything quadratic. At a node nothing changes.
+//   -> (ids, w, at): of the vertex at in links() -> [[node, weight]]
+export function curve({ ref_X: X, ref_T: T, ref_mirror: { length: moving } }) {
+  const n = X.length / 3, ring = Array.from({ length: n }, () => new Set()), N = new Float64Array(3 * n), slopes = [], add = (m, i, v) => m.set(i, (m.get(i) ?? 0) + v);
+  for (let t = 0; t < T.length; t += 3) {
+    const v = [T[t], T[t + 1], T[t + 2]], [e, f] = [1, 2].map(k => [0, 1, 2].map(c => X[3 * v[k] + c] - X[3 * v[0] + c])), x = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    v.forEach((i, k) => { ring[i].add(v[(k + 1) % 3]).add(v[(k + 2) % 3]), x.forEach((d, c) => (N[3 * i + c] += d)); });
+  }
+  const slope = i => { // [[node, its part in the slope at node i (x, y, z)]]: least squares in the plane of the skin there
+    const z = [0, 1, 2].map(c => N[3 * i + c]), l = Math.hypot(...z) || 1, m = z.map(v => v / l), s = Math.abs(m[0]) < 0.7 ? 0 : 1, a = [0, 1, 2].map(c => (c === s) - m[s] * m[c]), h = Math.hypot(...a), u = a.map(v => v / h), w = [m[1] * u[2] - m[2] * u[1], m[2] * u[0] - m[0] * u[2], m[0] * u[1] - m[1] * u[0]];
+    let A = 0, B = 0, C = 0;
+    const near = [...ring[i]].map(j => { const d = [0, 1, 2].map(c => X[3 * j + c] - X[3 * i + c]), x = d[0] * u[0] + d[1] * u[1] + d[2] * u[2], y = d[0] * w[0] + d[1] * w[1] + d[2] * w[2], r = 1 / (x * x + y * y); return (A += r * x * x), (B += r * x * y), (C += r * y * y), [j, x, y, r]; }), det = A * C - B * B;
+    if (near.length < 3 || det < 1e-3) return []; // a corner of the sheet
+    const g = near.map(([j, x, y, r]) => { const p = (r * (C * x - B * y)) / det, q = (r * (A * y - B * x)) / det; return [j, u.map((v, c) => p * v + q * w[c])]; });
+    return [...g, [i, [0, 1, 2].map(c => -g.reduce((s, e) => s + e[1][c], 0))]];
+  };
+  return (ids, w, at = 0) => {
+    const v = [0, 1, 2, 3].filter(k => w[at + k]).map(k => [ids[at + k], w[at + k]]), own = [0, 1, 2].every(k => ids[at + k] < moving && (ids[at + k] || w[at + k])); // not a made node (nodes.js), and no corner that stands still
+    if (!own || v.length < 2) return v;
+    const all = v.reduce((s, e) => s + e[1], 0), p = [0, 1, 2].map(c => v.reduce((s, [i, b]) => s + b * X[3 * i + c], 0) / all), sum = new Map(v);
+    for (const [i, b] of v) for (const [j, g] of (slopes[i] ??= slope(i))) add(sum, j, (b / 2) * g.reduce((s, x, c) => s + x * (p[c] - X[3 * i + c]), 0));
+    return [...sum].filter(([j, b]) => j < moving && Math.abs(b) > 1e-5);
+  };
 }
 
 // Places of the cup frame (the placement's) in the turn's frame: the same place of the chest

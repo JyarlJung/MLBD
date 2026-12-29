@@ -1,58 +1,62 @@
 // A baked character in a scene: its file (file.js) and the model -> a three.js object whose breasts move by themselves. The page moves
-// the bones however it likes, then awaits update() and draws. The materials are not touched.
-import { BufferAttribute, Group, Matrix4 } from "three";
+// the bones however it likes, then calls update() and draws. The materials are not touched.
+import { Group, Matrix4 } from "three";
 import { Breast, braSettings } from "./breast.js";
-import { Carrier, inv3 } from "./carrier.js";
+import { Carrier, inv3, links, placed } from "./carrier.js";
 import { readCharacter } from "./character.js";
-import { FORMAT, takeShapeKeys } from "./file.js";
-import { GpuHost, belongs } from "./gpu.js";
-import { Normals } from "./normals.js";
+import { Contact, belongs, bind, pushes, space } from "./contact.js";
+import { CupPress } from "./cuppress.js";
+import { Feedback, skinned, twins } from "./feedback.js";
+import { FORMAT, nodesOf, painted, takeNodes } from "./file.js";
+import { Skin } from "./skin.js";
 
-// -> { character, about (null: not baked), keys }
+// -> { character, about (null: not baked), moved }
 export async function openCharacter(file) {
-  const { buffer, about, keys } = takeShapeKeys(file);
-  return { character: await readCharacter(buffer), about, keys };
+  const { buffer, about, moved } = takeNodes(file);
+  return { character: await readCharacter(buffer), about, moved };
 }
 
 const problem = (kind, about) => Object.assign(new Error(kind), { kind, about });
 
 export class Actor {
-  // skin: readSkin() of the model, or null: no contact. Throws a problem of kind "format" (baked by an older baker) or "model" (by
-  // another model than pkg)
-  static async create({ character, about, keys }, pkg, skin = null, bra = braSettings()) {
+  // renderer: the page's; skin: readContact() of the model, or null: nothing can press the breasts; press: readPress() of it, or null: the
+  // cups do not show, edge: { depth } of them. Throws a problem of kind "format" (baked by an older baker) or "model" (by another model than pkg)
+  static create({ character, about, moved }, pkg, renderer, { skin = null, press = null, bra = braSettings(), edge } = {}) {
     if (about?.format !== FORMAT) throw problem("format", about);
     if (!about.check.every((v, i) => v === pkg.a.q_off[i])) throw problem("model", about);
     const c = new Actor(), own = b => b.userData.name ?? b.name, bones = Object.fromEntries(Object.entries(about.bones).map(([k, n]) => [k, character.bones.find(b => own(b) === n)]));
     if (Object.values(bones).some(b => !b)) throw problem("bones", about);
-    const frame = character.frame(bones), rest = b => b.matrixWorld.clone().invert().multiply(frame), done = new Map();
-    const plain = a => done.get(a) ?? (done.set(a, new BufferAttribute(Float32Array.from({ length: 3 * a.count }, (_, i) => a.getComponent((i / 3) | 0, i % 3)), 3)), done.get(a)); // primitives may share one
-    Object.assign(c, { root: character.root, character, about, bones, frame, turn: { ...about.turn, Ai: inv3(about.turn.A) }, rest: Object.fromEntries(Object.entries(bones).map(([k, b]) => [k, rest(b)])), chest: new Group(), enabled: true });
+    const frame = character.frame(bones), rest = b => b.matrixWorld.clone().invert().multiply(frame), { A, b } = about, turn = { ...about.turn, Ai: inv3(about.turn.A) };
+    Object.assign(c, { root: character.root, character, about, bones, frame, turn, rest: Object.fromEntries(Object.entries(bones).map(([k, b]) => [k, rest(b)])), chest: new Group(), enabled: true });
     c.chest.matrixAutoUpdate = false; // the chest frame in the world: for what goes with the chest
-    c.parts = [], c.moved = [];
-    for (const m of character.meshes) {
-      const { mesh, primitive } = character.number(m), k = keys.get(`${mesh} ${primitive ?? 0}`), g = m.geometry;
-      if (!k || !(k.L.idx.length + k.R.idx.length)) continue;
-      if (!g.attributes.normal) g.computeVertexNormals();
-      for (const n of ["position", "normal"]) g.setAttribute(n, plain(g.attributes[n]));
+    // per mesh that moves: Character.mesh(), q: its vertices in the cup frame, nodesOf(): idx, ids, w, share (0..1 per vertex: how far it goes with the breasts)
+    const carrier = new Carrier(pkg);
+    c.parts = character.meshes.flatMap(m => {
+      const { mesh, primitive } = character.number(m), old = moved.get(`${mesh} ${primitive ?? 0}`), p = character.mesh(m, frame);
+      let on = nodesOf(m.geometry, p.triangles);
+      if (!on && old) { const { share, L } = carrier.locate(p, about, about.blend, old); on = { share, ...links(L) }; }
+      if (!on?.idx.length) return [];
+      if (!m.geometry.attributes.normal) m.geometry.computeVertexNormals();
       m.frustumCulled = false;
-      c.parts.push(character.mesh(m, frame)), c.moved.push(k);
+      return [{ ...p, q: placed(p.p, about), ...on }];
+    });
+    const baked = { A, b, Ai: inv3(A), turn, meshes: c.parts }, breast = (c.breast = new Breast(pkg, { turn }, bra));
+    let layer = null;
+    if (belongs(skin, pkg)) {
+      const { a: s, man: { count } } = skin, X = Float32Array.from({ length: 3 * s.node.length }, (_, i) => pkg.a.ref_X[3 * s.node[(i / 3) | 0] + (i % 3)]);
+      layer = carrier.layer(baked, c.parts, X, s.D, Array.from(s.node, (_, i) => (i < count[0] ? 1 : -1))), (c.missed = layer.missed > 0.1 * s.node.length); // most of the contact's places are not on the meshes
+      (breast.contact = new Contact(pkg, skin, breast.nodes, bind(layer, c.parts, baked, frame), layer)), (breast.skin = new Skin(breast.contact, skin, layer));
     }
-    const parts = c.parts.map(({ source: { geometry: { attributes: { position, normal } } } }, i) => ({ position, normal, ...c.moved[i] }));
-    const { turn, about: { A } } = c;
-    c.breast = new Breast(pkg, parts, { turn }, bra);
-    c.still = parts.map(p => p.normal.array.slice());
-    c.normals = c.parts.map((p, i) => new Normals(Object.assign(p.source.geometry, { index: p.source.geometry.index ?? new BufferAttribute(p.triangles, 1) }), new Set([...parts[i].L.idx, ...parts[i].R.idx])));
-    const carrier = new Carrier(pkg), only = c.moved.map(k => [...new Set([...k.L.idx, ...k.R.idx])]);
-    const baked = { A, b: about.b, Ai: inv3(A), turn, meshes: c.parts.map((p, i) => { const { q, share, L } = carrier.locate(p, about, about.blend, only[i]); return { q, share, where: L, ...c.moved[i] }; }) };
-    c.share = baked.meshes.map(m => m.share); // 0..1 per vertex: how far it goes with the breasts
-    if (belongs(skin, pkg)) c.host = await GpuHost.create(c.breast, skin, carrier, c.parts, baked, frame).catch(e => (console.error(e), (c.fault = e), null)); // fault: why there is no contact
-    c.breast.useGpu(c.host ?? null);
+    const { bones: list, parts } = skinned(c.parts.map(p => p.source));
+    parts.forEach((p, i) => { const m = c.parts[i], { triangles, idx, ids, w } = m; Object.assign(p, { triangles, idx, ids, w, twin: twins(p.rest), M: (m.M = space(m, idx, baked)), out: layer && pushes(skin, layer, baked, m.q, idx) }); });
+    c.page = breast.page = new Feedback(renderer, breast.nodes, breast.contact, parts, list);
+    if (press) c.page.press = new CupPress(breast, pkg, c.parts, press, edge);
     c.follow();
     return c;
   }
 
-  get contact() { return !!this.breast.gpu; } // without the GPU the breasts move but nothing presses them
-  get vertices() { return this.moved.reduce((s, { L, R }) => s + new Set([...L.idx, ...R.idx]).size, 0); }
+  get contact() { return !!this.breast.contact; } // without it the breasts move but nothing presses them
+  get vertices() { return this.parts.reduce((s, { idx }) => s + idx.length, 0); }
 
   follow() { // the bones as they are now -> the breasts' pose
     const { chest, bones, rest } = this, T = new Matrix4(), rows = m => { const e = m.elements, l = [0, 1, 2].map(c => Math.hypot(e[4 * c], e[4 * c + 1], e[4 * c + 2])); return [0, 1, 2].map(r => [0, 1, 2].map(c => e[4 * c + r] / l[c])); };
@@ -61,24 +65,17 @@ export class Actor {
     if (chest.parent) chest.matrix.premultiply(T.copy(chest.parent.matrixWorld).invert());
     chest.updateMatrixWorld(true);
     const m = chest.matrixWorld, back = m.clone().invert(), turns = ["left", "right"].map(k => rows(T.multiplyMatrices(bones[k].matrixWorld, rest[k]).premultiply(back)));
-    this.host?.stand(m);
-    return { R: rows(m), p: m.elements.slice(12, 15), turns };
+    return { R: rows(m), p: m.elements.slice(12, 15), turns, toCup: back.premultiply(this.breast.fit) };
   }
 
-  async update(dt) {
-    const pose = this.follow();
-    if (!this.enabled) return;
-    await this.breast.update(dt, pose);
-    if (!this.breast.gpu) this.normals.forEach(n => n.update());
-  }
+  update(dt) { const pose = this.follow(); if (this.enabled) this.breast.update(dt, pose); }
 
-  enable(on) { // off: the meshes as they are in the file
-    this.enabled = on, this.breast.reset();
-    if (!on) this.still.forEach((n, i) => { const { position, normal, rest } = this.breast.parts[i]; position.array.set(rest), normal.array.set(n), (position.needsUpdate = normal.needsUpdate = true); });
-  }
+  painted(file) { return painted(file, this.parts.map(({ source, idx, paint }) => ({ ...this.character.number(source), idx, paint }))); } // the file it is from, with what is painted now (parts[].paint)
+
+  enable(on) { (this.enabled = on), this.breast.reset(), on || this.page.write(null); } // off: the meshes as they are in the file
 
   dispose() {
-    this.host?.dispose(), this.chest.removeFromParent(), this.root.removeFromParent();
+    this.page.dispose(), this.chest.removeFromParent(), this.root.removeFromParent();
     this.root.traverse(o => { if (o.isMesh) o.geometry.dispose(), [o.material].flat().forEach(m => (Object.values(m).forEach(t => t?.isTexture && t.dispose()), m.dispose())); });
   }
 }

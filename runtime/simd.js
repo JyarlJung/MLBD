@@ -48,7 +48,12 @@ export class SimdMLP {
     }
     return this.y[n - 1];
   }
+
+  W(i) { const { W, n, c } = this.L[i]; return new Float32Array(this.x.buffer, W, 16 * n * c); } // a layer's matrix: its rows, each filled up to a multiple of 16
+  part(x, rows, c) { const { L: [l], y: [y] } = this; this.x.set(x), this.f(l.W, l.x, y.byteOffset, l.b, rows, c); return y; } // W filled anew as rows of only c x 16 columns: the first rows times x
 }
+
+export const matrix = (W, m) => new SimdMLP([{ W, b: new Float32Array(W.length / m), m }]); // m columns; .run(x) -> W x, overwritten by the next call
 
 function axpyModule() { // params: 0 y, 1 a, 2 b, 3 c, 4 n, 5 f, 6 g, 7 h (f32); locals 8..10 splats
   const get = i => [0x20, i], set = i => [0x21, i], load = p => [...get(p), 0xfd, 0, 0, 0], bump = i => [...get(i), 0x41, 16, 0x6a, ...set(i)], add = [0xfd, 0xe4, 1], mul = [0xfd, 0xe6, 1];

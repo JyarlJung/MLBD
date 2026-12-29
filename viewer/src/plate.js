@@ -16,7 +16,7 @@ export class Plate {
 
   collide(breast, { A, b, Ai }, stiff) { // the turn: the contact's frame -> the chest's
     if (!this.at) {
-      const l = breast.gpu.skin.tip(0), r = breast.gpu.skin.tip(1);
+      const l = breast.skin.tip(0), r = breast.skin.tip(1);
       this.at = { up: (l[0] + r[0]) / 2, front: Math.max(l[1], r[1]), depth: -0.02 };
     }
     const { up, front, depth } = this.at, face = front - depth * breast.scale, r = 0.003, deep = 0.03; // the collider is thicker than the plate, away from the body, so nothing gets behind it

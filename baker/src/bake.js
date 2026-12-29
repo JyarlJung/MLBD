@@ -1,6 +1,6 @@
 // The baker: puts a trained model on a mesh (runtime/carrier.js) as shape keys. No training and no simulation, only geometry.
 // Nothing here depends on the page.
-import { BLEND, Carrier, apply3, inv3, placement, upright } from "../../runtime/carrier.js";
+import { BLEND, Carrier, apply3, curve, inv3, placement, upright } from "../../runtime/carrier.js";
 
 export const FIT = { up: 0, front: 0, scale: 1, width: 1, height: 1, depth: 1, tilt: 0 };
 
@@ -49,92 +49,33 @@ export class Baker extends Carrier {
 
   // meshes: [{ name, p (chest frame), triangles, carried (0..1 per vertex: 0 where an arm or the neck carries), back(v) (3x3, a
   // displacement in the chest frame -> the space the result should be in; null: the chest frame) }]
-  // rigid: the mesh's small pieces (ornaments) keep their shape. membrane { free, bnd, W }: cloth that hangs between the vertices bnd
-  // that touch the body: its vertices free take the moves W (free x bnd) of these. turn: upright()
+  // turn: upright()
   bake(meshes, { A, b }, turn = upright(this.pkg, { A, b }), blend = BLEND) {
-    const { targets: K, moving, pkg: { a: { basis: B, basis_scale: scale } } } = this, Ai = inv3(A), Ti = inv3(turn.A), out = [];
+    const { targets: K, moving, pkg: { a: { basis: B, basis_scale: scale } } } = this, Ai = inv3(A), Ti = inv3(turn.A), mix = curve(this.pkg.a), out = [];
     for (const m of meshes) {
       const n = m.p.length / 3, { q, share, ...places } = this.locate(m, { A, b }, blend), e = { name: m.name, vertices: n, share, q, where: places.L };
-      const parts = m.rigid ? pieces(m.triangles, n) : [];
-      if (m.membrane) hang(m.membrane, e);
       for (const side of ["L", "R"]) {
         const idx = [], rows = [];
         for (const [i, { ids, w }] of places[side]) {
-          const row = new Float32Array(3 * K);
+          const row = new Float32Array(3 * K), on = mix(ids, w);
           let most = 0;
           for (let t = 0; t < K; t++) {
             const d = [0, 0, 0];
-            for (let k = 0; k < 3; k++) { const s = 3 * (t * moving + ids[k]), x = w[k] * scale[t]; (d[0] += x * B[s]), (d[1] += x * B[s + 1]), (d[2] += x * B[s + 2]); }
+            for (const [j, v] of on) { const s = 3 * (t * moving + j), x = v * scale[t]; (d[0] += x * B[s]), (d[1] += x * B[s + 1]), (d[2] += x * B[s + 2]); }
             if (side === "R") d[2] = -d[2];
             most = Math.max(most, Math.hypot(...d));
             for (let c = 0; c < 3; c++) row[3 * t + c] = Ti[c][0] * d[0] + Ti[c][1] * d[1] + Ti[c][2] * d[2];
           }
           if (most > STILL) idx.push(i), rows.push(row);
         }
-        if (m.membrane) hangRows(m.membrane, idx, rows, K);
-        for (const p of parts) stiffen(p, m.p, idx, rows, K);
         const nk = idx.length, delta = new Float32Array(K * nk * 3);
         if (m.back) rows.forEach((r, v) => { const M = m.back(idx[v]); for (let o = 0; o < r.length; o += 3) r.set(M.map(e => e[0] * r[o] + e[1] * r[o + 1] + e[2] * r[o + 2]), o); });
         rows.forEach((r, v) => { for (let t = 0; t < K; t++) for (let c = 0; c < 3; c++) delta[3 * (t * nk + v) + c] = r[3 * t + c]; });
         e[side] = { idx: Int32Array.from(idx), delta };
       }
-      const moved = new Set([...e.L.idx, ...e.R.idx]);
-      for (const p of parts) if (moved.has(p[0])) { // a rigid piece takes the dent of its middle
-        const own = new Set(p), at = this.place([0, 1, 2].map(c => p.reduce((s, i) => s + q[3 * i + c], 0) / p.length), blend), mean = p.reduce((s, i) => s + share[i], 0) / p.length;
-        e.where = e.where.filter(([i]) => !own.has(i));
-        for (const i of p) (share[i] = mean), at && e.where.push([i, at]);
-      }
       out.push(e);
     }
     return { meshes: out, A, b, Ai, blend, turn: { ...turn, Ai: Ti } };
-  }
-}
-
-const PIECE = 1000; // vertices: larger parts of a mesh are not rigid
-function pieces(T, n) { // [[vertices]] of the parts whose triangles hang together
-  const up = Int32Array.from({ length: n }, (_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, of = new Map();
-  for (let t = 0; t < T.length; t += 3) (up[root(T[t + 1])] = root(T[t])), (up[root(T[t + 2])] = root(T[t]));
-  for (const i of new Set(T)) { const r = root(i); of.has(r) ? of.get(r).push(i) : of.set(r, [i]); }
-  return [...of.values()].filter(p => p.length <= PIECE);
-}
-
-const MOST = 24; // carrier vertices a hanging vertex takes its dent from at most
-function hang({ free, bnd, W }, e) { // its places: the ones of the vertices it hangs on, together
-  const at = new Map(e.where), own = new Set(free);
-  e.where = e.where.filter(([i]) => !own.has(i));
-  free.forEach((f, r) => {
-    const sum = new Map();
-    let share = 0;
-    bnd.forEach((b, c) => { const x = W[r][c], p = at.get(b); (share += x * e.share[b]), p?.ids.forEach((i, k) => sum.set(i, (sum.get(i) ?? 0) + x * p.w[k])); });
-    e.share[f] = share;
-    const all = [...sum].filter(v => v[1]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])), most = all.slice(0, MOST), k = all.reduce((s, v) => s + v[1], 0) / most.reduce((s, v) => s + v[1], 0);
-    if (most.length) e.where.push([f, { ids: most.map(v => v[0]), w: most.map(v => k * v[1]) }]);
-  });
-}
-function hangRows({ free, bnd, W }, idx, rows, K) {
-  const at = new Map(idx.map((v, i) => [v, i])), own = free.map((_, r) => {
-    const row = new Float32Array(3 * K);
-    bnd.forEach((b, c) => { const i = at.get(b); if (i !== undefined && W[r][c]) for (let o = 0; o < 3 * K; o++) row[o] += W[r][c] * rows[i][o]; });
-    return row;
-  });
-  free.forEach((f, r) => { if (at.has(f)) rows[at.get(f)] = own[r]; else if (own[r].some(v => Math.abs(v) > STILL)) idx.push(f), rows.push(own[r]); });
-}
-
-// The moves of a piece -> the nearest ones of a rigid body, shift + w x (p - middle); the whole piece moves once one of its vertices does
-function stiffen(piece, P, idx, rows, K) {
-  const at = new Map(idx.map((v, i) => [v, i]));
-  if (!piece.some(v => at.has(v))) return;
-  for (const v of piece) if (!at.has(v)) at.set(v, idx.length), idx.push(v), rows.push(new Float32Array(3 * K));
-  const n = piece.length, mid = [0, 1, 2].map(c => piece.reduce((s, v) => s + P[3 * v + c], 0) / n), r = piece.map(v => mid.map((m, c) => P[3 * v + c] - m)), H = [0, 1, 2].map(() => [0, 0, 0]);
-  for (const x of r) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) H[i][j] += (i === j ? x[0] ** 2 + x[1] ** 2 + x[2] ** 2 : 0) - x[i] * x[j];
-  const size = H[0][0] + H[1][1] + H[2][2];
-  for (let i = 0; i < 3; i++) H[i][i] += 1e-7 * size + 1e-18; // a piece along a line does not turn about it
-  const Hi = inv3(H), own = piece.map(v => rows[at.get(v)]);
-  for (let o = 0; o < 3 * K; o += 3) {
-    const t = [0, 0, 0], l = [0, 0, 0];
-    own.forEach((d, i) => { const [x, y, z] = r[i], [a, b, c] = [d[o], d[o + 1], d[o + 2]]; (t[0] += a / n), (t[1] += b / n), (t[2] += c / n), (l[0] += y * c - z * b), (l[1] += z * a - x * c), (l[2] += x * b - y * a); });
-    const w = Hi.map(e => e[0] * l[0] + e[1] * l[1] + e[2] * l[2]);
-    own.forEach((d, i) => { const [x, y, z] = r[i]; (d[o] = t[0] + w[1] * z - w[2] * y), (d[o + 1] = t[1] + w[2] * x - w[0] * z), (d[o + 2] = t[2] + w[0] * y - w[1] * x); });
   }
 }
 

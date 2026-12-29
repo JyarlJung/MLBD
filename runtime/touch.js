@@ -88,9 +88,26 @@ export class Touch {
   }
 
   nearest(x) { // the skin vertex next to x: its distance and normal
-    let best = Infinity, near, e;
-    for (const p of this.parts) for (const i of p.used) { const a = p.position, d = (a[3 * i] - x.x) ** 2 + (a[3 * i + 1] - x.y) ** 2 + (a[3 * i + 2] - x.z) ** 2; if (d < best) (best = d), (near = p), (e = i); }
-    return { d: Math.sqrt(best), n: new Vector3().fromArray(near.normal, 3 * e).normalize() };
+    const { pos, ball, from } = (this.near ??= this.blocks()), X = x.x, Y = x.y, Z = x.z, far = i => (pos[3 * i] - X) ** 2 + (pos[3 * i + 1] - Y) ** 2 + (pos[3 * i + 2] - Z) ** 2;
+    let e = this.last ?? 0, best = far(e), d1 = Math.sqrt(best); // near the last answer most of the time
+    for (let b = 0, o = 0; b < from.length - 1; b++, o += 4) {
+      if ((ball[o] - X) ** 2 + (ball[o + 1] - Y) ** 2 + (ball[o + 2] - Z) ** 2 >= (d1 + ball[o + 3]) ** 2) continue;
+      for (let i = from[b]; i < from[b + 1]; i++) { const d = far(i); if (d < best) (best = d), (e = i), (d1 = Math.sqrt(d)); }
+    }
+    return (this.last = e), { d: d1, n: new Vector3().fromArray(this.near.nrm, 3 * e).normalize() };
+  }
+
+  blocks(cell = 0.02) { // the skin's vertices by cells of 2 cm, each with a ball around it, so that most are passed over at once
+    const cells = new Map();
+    for (const p of this.parts) for (const i of p.used) { const a = p.position, k = [0, 1, 2].map(c => Math.floor(a[3 * i + c] / cell)).join(); if (!cells.has(k)) cells.set(k, []); cells.get(k).push([p, i]); }
+    const all = [...cells.values()], pos = new Float32Array(3 * all.flat().length), nrm = new Float32Array(pos.length), ball = new Float32Array(4 * all.length), from = [0];
+    all.forEach((list, b) => {
+      const at = from[b], c = [0, 0, 0]; let r = 0;
+      list.forEach(([p, i], k) => { for (let j = 0; j < 3; j++) (pos[3 * (at + k) + j] = p.position[3 * i + j]), (nrm[3 * (at + k) + j] = p.normal[3 * i + j]), (c[j] += p.position[3 * i + j] / list.length); });
+      for (let k = 0; k < list.length; k++) r = Math.max(r, Math.hypot(...c.map((v, j) => pos[3 * (at + k) + j] - v)));
+      ball.set([...c, r + 1e-6], 4 * b), from.push(at + list.length);
+    });
+    return { pos, nrm, ball, from };
   }
 
   move(dt) {
@@ -123,7 +140,7 @@ export class Touch {
 
   collide(breast) { // the colliders of this frame, and the hand where it is
     if (!this.at) return;
-    const { r } = this, { fit, scale, gpu: { skin } } = breast, t = this.press, R = HAND.palm.rad * r;
+    const { r } = this, { fit, scale, skin } = breast, t = this.press, R = HAND.palm.rad * r;
     // the palm's face where the ball's was: its middle that much further in
     const c = this.x.clone().addScaledVector(this.n, R - r - t * (GAP + this.s.depthMm / 1000));
     let lack = 0; // the open hand off the skin where it curves: the ends of every piece
