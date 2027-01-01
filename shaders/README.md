@@ -58,7 +58,7 @@ Everything it returns is optional:
 
 | Returned | |
 |---|---|
-| `controls` | settings for the panel: `{ label, value, set(v) }` with `range: [min, max, step]` for a slider, with `options: [[value, text], …]` for a list, or with neither for a check box |
+| `controls` | settings for the panel: `{ label, value, set(v) }` with `range: [min, max, step]` for a slider, with `options: [[value, text], …]` for a list, with `color: true` for a color (`"#rrggbb"`), or with none of them for a check box |
 | `update(dt)` | before every frame, when the bones and the breasts are in place |
 | `render()` | draws the frame instead of `renderer.render(scene, camera)`: shadow maps, extra passes |
 | `dispose()` | frees what the shader made. The viewer puts the meshes' materials, `renderOrder`, `visible` and `frustumCulled` back by itself |

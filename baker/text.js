@@ -1,7 +1,7 @@
 export const TEXT = {
   en: {
     view3d: "Open in the Viewer", popup: "The browser blocked the new tab. Allow pop-ups for this page and try again.",
-    mesh: "Mesh", mesh_lead: "Choose the mesh to apply MLBD to.", torso: "Default mesh", torso_own: "Torso", size: "Size", large: "Large", small: "Small", poly: "Density", low: "Low poly", low_note: "1,673 vertices", high: "High poly", high_note: "6,063 vertices, subdivided once", own: "Choose a mesh", open: "Open .glb / .vrm", used: (n, all) => `Meshes that get shape keys: ${n} of ${all}`, noMesh: "No mesh has weight on these bones. Check the bones or pick the meshes.",
+    mesh: "Mesh", mesh_lead: "Choose the mesh to apply MLBD to.", torso: "Default mesh", torso_own: "Torso", size: "Size", large: "Large", small: "Small", poly: "Density", low: "Low poly", low_note: "1,673 vertices", high: "High poly", high_note: "subdivided", own: "Choose a mesh", open: "Open .glb / .vrm", used: (n, all) => `Meshes that get shape keys: ${n} of ${all}`, noMesh: "No mesh has weight on these bones. Check the bones or pick the meshes.",
     back: "Back", next: "Next", bonesShort: "Bones",
     bones: "Chest bones", chest: "Chest", left: "Left clavicle", right: "Right clavicle", place: "Breast placement", default: "Defaults", auto: "Fit automatically",
     fit_up: "Up", fit_front: "Front", fit_scale: "Size", fit_width: "Width", fit_height: "Height", fit_depth: "Depth", fit_tilt: "Pitch", show_ribs: "Rib cage", show_tissue: "Tissue", show_bones: "Bones",
@@ -15,11 +15,11 @@ export const TEXT = {
     reset: "Reset the view", eye_free: "Free view", eye_front: "Front (flat)", eye_side: "Side (flat)", hint_flat: "Grid in cm from the chest bone. The torso stays in place on the screen; drag the background to move, scroll to zoom.",
     hint: "Drag to look around, scroll to zoom.", hint_test: "Drag the background to look around.",
     lead_move: "Drag the torso: up and down moves it, sideways is yaw. With the right button or Shift: pitch and roll.",
-    foot_private: "Private model: do not publish", foot_code: "Code license: Apache-2.0", foot_weights: "Weights and results license: CC BY-NC 4.0 (non-commercial)",
+    foot_private: "Private model: do not publish", foot_code: "Code license: Apache-2.0", foot_weights: l => `Weights and results license: ${l}`,
   },
   ko: {
     view3d: "Viewer로 보기", popup: "브라우저가 새 탭을 막았습니다. 이 페이지의 팝업을 허용하고 다시 눌러 주세요.",
-    mesh: "메시", mesh_lead: "MLBD를 적용할 메시를 선택합니다.", torso: "기본 메시", torso_own: "토르소", size: "크기", large: "대", small: "소", poly: "밀도", low: "로우폴리", low_note: "정점 1,673개", high: "하이폴리", high_note: "정점 6,063개, 서브디비전 1회", own: "메시 선택", open: ".glb / .vrm 열기", used: (n, all) => `셰이프 키를 넣을 메시: ${all}개 중 ${n}개`, noMesh: "이 본들에 웨이트가 칠해진 메시가 없습니다. 본을 확인하거나 메시를 직접 골라 주세요.",
+    mesh: "메시", mesh_lead: "MLBD를 적용할 메시를 선택합니다.", torso: "기본 메시", torso_own: "토르소", size: "크기", large: "대", small: "소", poly: "밀도", low: "로우폴리", low_note: "정점 1,673개", high: "하이폴리", high_note: "서브디비전을 해서 촘촘함", own: "메시 선택", open: ".glb / .vrm 열기", used: (n, all) => `셰이프 키를 넣을 메시: ${all}개 중 ${n}개`, noMesh: "이 본들에 웨이트가 칠해진 메시가 없습니다. 본을 확인하거나 메시를 직접 골라 주세요.",
     back: "이전", next: "다음", bonesShort: "뼈대",
     bones: "가슴 뼈대", chest: "가슴 본", left: "왼쪽 쇄골", right: "오른쪽 쇄골", place: "가슴 위치 맞춤", default: "기본값으로", auto: "자동 맞춤",
     fit_up: "위아래", fit_front: "앞뒤", fit_scale: "크기", fit_width: "너비", fit_height: "높이", fit_depth: "두께", fit_tilt: "Pitch", show_ribs: "흉곽", show_tissue: "조직", show_bones: "뼈대",
@@ -33,11 +33,11 @@ export const TEXT = {
     reset: "시점 처음으로", eye_free: "입체", eye_front: "앞면 직교", eye_side: "옆면 직교", hint_flat: "눈금은 가슴 뼈 기준 cm입니다. 몸통은 화면에 고정되어 보이고, 빈 곳을 드래그하면 화면이 옮겨지고 휠로 확대합니다.",
     hint: "드래그로 둘러보고 휠로 확대합니다.", hint_test: "배경을 드래그하면 시점이 돌아갑니다.",
     lead_move: "몸통을 드래그합니다. 위아래는 이동, 좌우는 Yaw입니다. 오른쪽 버튼이나 Shift를 누르면 Pitch와 Roll입니다.",
-    foot_private: "개인용 모델입니다. 공개하지 마세요.", foot_code: "코드 라이선스: Apache-2.0", foot_weights: "웨이트, 결과 라이선스: CC BY-NC 4.0(비상업)",
+    foot_private: "개인용 모델입니다. 공개하지 마세요.", foot_code: "코드 라이선스: Apache-2.0", foot_weights: l => `웨이트, 결과 라이선스: ${l}`,
   },
   ja: {
     view3d: "Viewerで見る", popup: "ブラウザが新しいタブをブロックしました。このページのポップアップを許可して、もう一度押してください。",
-    mesh: "メッシュ", mesh_lead: "MLBDを適用するメッシュを選びます。", torso: "基本メッシュ", torso_own: "トルソー", size: "サイズ", large: "大", small: "小", poly: "密度", low: "ローポリ", low_note: "1,673頂点", high: "ハイポリ", high_note: "6,063頂点、細分化1回", own: "メッシュを選択", open: ".glb / .vrm を開く", used: (n, all) => `シェイプキーを入れるメッシュ: ${all}個中${n}個`, noMesh: "これらのボーンにウェイトがあるメッシュがありません。ボーンを確認するか、メッシュを選んでください。",
+    mesh: "メッシュ", mesh_lead: "MLBDを適用するメッシュを選びます。", torso: "基本メッシュ", torso_own: "トルソー", size: "サイズ", large: "大", small: "小", poly: "密度", low: "ローポリ", low_note: "1,673頂点", high: "ハイポリ", high_note: "細分化あり", own: "メッシュを選択", open: ".glb / .vrm を開く", used: (n, all) => `シェイプキーを入れるメッシュ: ${all}個中${n}個`, noMesh: "これらのボーンにウェイトがあるメッシュがありません。ボーンを確認するか、メッシュを選んでください。",
     back: "戻る", next: "次へ", bonesShort: "ボーン",
     bones: "胸のボーン", chest: "胸のボーン", left: "左の鎖骨", right: "右の鎖骨", place: "胸の位置合わせ", default: "初期値に戻す", auto: "自動で合わせる",
     fit_up: "上下", fit_front: "前後", fit_scale: "大きさ", fit_width: "幅", fit_height: "高さ", fit_depth: "厚み", fit_tilt: "Pitch", show_ribs: "胸郭", show_tissue: "組織", show_bones: "ボーン",
@@ -51,6 +51,6 @@ export const TEXT = {
     reset: "視点をリセット", eye_free: "立体", eye_front: "正面（直交）", eye_side: "側面（直交）", hint_flat: "目盛りは胸の骨からのcmです。胴体は画面に固定され、背景のドラッグで移動、ホイールで拡大します。",
     hint: "ドラッグで見回し、ホイールで拡大します。", hint_test: "背景をドラッグすると視点が回ります。",
     lead_move: "胴体をドラッグします。上下で移動、左右でYawです。右ボタンまたはShiftを押すとPitchとRollになります。",
-    foot_private: "個人用モデル。公開しないでください。", foot_code: "コードのライセンス: Apache-2.0", foot_weights: "ウェイト、結果のライセンス: CC BY-NC 4.0(非商用)",
+    foot_private: "個人用モデル。公開しないでください。", foot_code: "コードのライセンス: Apache-2.0", foot_weights: l => `ウェイト、結果のライセンス: ${l}`,
   },
 };

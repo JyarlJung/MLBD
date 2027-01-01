@@ -64,11 +64,15 @@ export class Contact {
 
   // The colliders of a frame: the first n of B (near.js), the first `arms` of them the character's arms. toCup: world -> cup frame now
   frame(toCup, B, n, arms = 0) { (this.toCup = toCup), (this.got = n ? null : NONE), (this.want = [B, n, arms]); }
-  get balls() { return (this.got ??= (this.pose(), this.near.pick(...this.want))); } // the near ones, once a frame
+  get balls() { // the near ones, once a frame; the points are only placed for them
+    if (!this.got) (this.bones(), (this.got = this.near.pick(...this.want))), this.got.n && this.place();
+    return this.got;
+  }
 
-  pose() { // base: the points at the bones' pose
-    const { on: { y, bone, w, bones }, P, T, base, n } = this;
-    rows(P, bones, this.toCup, T), this.near.pose(P);
+  pose() { this.bones(), this.place(); }
+  bones() { const { P, on } = this; rows(P, on.bones, this.toCup, this.T), this.near.pose(P); }
+  place() { // base: the points at the bones' pose
+    const { on: { y, bone, w }, P, base, n } = this;
     for (let p = 0; p < n; p++) for (let r = 0; r < 3; r++) { let s = 0; for (let k = 4 * p; k < 4 * p + 4; k++) if (w[k]) { const o = 12 * bone[k] + 4 * r; s += w[k] * (P[o] * y[3 * p] + P[o + 1] * y[3 * p + 1] + P[o + 2] * y[3 * p + 2] + P[o + 3]); } base[3 * p + r] = s; }
   }
 

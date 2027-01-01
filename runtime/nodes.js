@@ -19,7 +19,7 @@ export class Nodes {
     for (let k = 0; k < K; k++) for (let i = 0; i < 3 * N; i++) T[i * K + k] = a.basis_scale[k] * a.basis[k * 3 * N + i];
     const n = 3 * K, on = [...a.ref_mirror.keys()].filter(v => T.subarray(v * n, v * n + n).some(x => x)), W = new Float32Array(on.length * n); // the ones the left breast moves
     on.forEach((v, i) => W.set(T.subarray(v * n, v * n + n), i * n));
-    Object.assign(this, { T, mirror: a.ref_mirror, basis: new Keys(W, K, on, a.ref_mirror), made });
+    Object.assign(this, { T, mirror: a.ref_mirror, basis: new Keys(W, K, on, a.ref_mirror), made, steady: null });
     this.U = new Float32Array(3 * (N + (made?.count ?? 0)));
     this.mix = curve(a); // of a vertex as its file has it -> [[node, weight]]
   }
@@ -30,15 +30,16 @@ export class Nodes {
     return r;
   }
 
-  moves(state) { // U: every node's move at a state (off the mesh's own), without a dent
-    const { K, U, basis } = this;
+  moves(state, U = this.U) { // every node's move at a state (off the mesh's own), without a dent
+    const { K, basis } = this;
     return U.fill(0), basis.add(U, state.subarray(0, K)), basis.add(U, state.subarray(K), true), U;
   }
 
-  // U for the page: the moves, then what presses into them (contact: Contact, or null), then the made nodes
+  // U for the page: the moves, less where it is painted so (steady: Steady, or null), then what presses into them (contact: Contact, or null),
+  // then the made nodes
   shape(state, contact = null) {
-    const { made } = this, U = this.moves(state);
-    made?.before(U), contact?.dent(U), made?.after(U);
+    const { made, steady } = this, U = this.moves(state);
+    steady?.apply(U), made?.before(U), contact?.dent(U), made?.after(U);
     return U;
   }
 }

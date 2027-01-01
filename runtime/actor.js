@@ -5,10 +5,10 @@ import { Breast, braSettings } from "./breast.js";
 import { Carrier, inv3, links, placed } from "./carrier.js";
 import { readCharacter } from "./character.js";
 import { Contact, belongs, bind, pushes, space } from "./contact.js";
-import { CupPress } from "./cuppress.js";
 import { Feedback, skinned, twins } from "./feedback.js";
 import { FORMAT, nodesOf, painted, takeNodes } from "./file.js";
 import { Skin } from "./skin.js";
+import { SCALE, Steady } from "./steady.js";
 
 // -> { character, about (null: not baked), moved }
 export async function openCharacter(file) {
@@ -19,9 +19,9 @@ export async function openCharacter(file) {
 const problem = (kind, about) => Object.assign(new Error(kind), { kind, about });
 
 export class Actor {
-  // renderer: the page's; skin: readContact() of the model, or null: nothing can press the breasts; press: readPress() of it, or null: the
-  // cups do not show, edge: { depth } of them. Throws a problem of kind "format" (baked by an older baker) or "model" (by another model than pkg)
-  static create({ character, about, moved }, pkg, renderer, { skin = null, press = null, bra = braSettings(), edge } = {}) {
+  // renderer: the page's; skin: readContact() of the model, or null: nothing can press the breasts; steady: { scale } of the
+  // motion where the file is painted (steady.js). Throws a problem of kind "format" (baked by an older baker) or "model" (by another model than pkg)
+  static create({ character, about, moved }, pkg, renderer, { skin = null, bra = braSettings(), steady = { scale: SCALE } } = {}) {
     if (about?.format !== FORMAT) throw problem("format", about);
     if (!about.check.every((v, i) => v === pkg.a.q_off[i])) throw problem("model", about);
     const c = new Actor(), own = b => b.userData.name ?? b.name, bones = Object.fromEntries(Object.entries(about.bones).map(([k, n]) => [k, character.bones.find(b => own(b) === n)]));
@@ -50,7 +50,7 @@ export class Actor {
     const { bones: list, parts } = skinned(c.parts.map(p => p.source));
     parts.forEach((p, i) => { const m = c.parts[i], { triangles, idx, ids, w } = m; Object.assign(p, { triangles, idx, ids, w, twin: twins(p.rest), M: (m.M = space(m, idx, baked)), out: layer && pushes(skin, layer, baked, m.q, idx) }); });
     c.page = breast.page = new Feedback(renderer, breast.nodes, breast.contact, parts, list);
-    if (press) c.page.press = new CupPress(breast, pkg, c.parts, press, edge);
+    if (c.parts.every(p => p.paint)) c.steady = breast.nodes.steady = new Steady(breast, c.parts, steady); // a file older than the nodes has no place for it
     c.follow();
     return c;
   }

@@ -1,8 +1,8 @@
 // What the baker and everything after it share: the character's own .glb / .vrm with the model's nodes in it. The baker writes it
 // (addNodes), the runtime reads it (takeNodes). Everything else that is in the file stays as it is.
 //
-//   _MLBD_NODES, _MLBD_WEIGHTS   per vertex: the nodes (nodes.js) it is a mix of, 3 numbers, and how much of the cups' press shows on it, if
-//                                that is painted (cuppress.js), else 0; how much of each, and how far it goes
+//   _MLBD_NODES, _MLBD_WEIGHTS   per vertex: the nodes (nodes.js) it is a mix of, 3 numbers, and how far it is painted to move
+//                                less (steady.js), 0: not; how much of each, and how far it goes
 //                                with the breasts, 0..1. All the runtime needs
 //   MLBD_L_*, MLBD_R_*           shape keys, one per shape of a breast, in every mesh's own space: for other programs, and may be left out
 //   extras.mlbd                  { format, model, license, check: the model's first q_off, unit: a shape's coefficient x unit = its key's value,
@@ -122,7 +122,7 @@ export function takeNodes(buffer) {
   parts.reduce((at, x) => (out.set(new Uint8Array(x.buffer, x.byteOffset, x.byteLength), at), at + x.byteLength), 0);
   return { buffer: out.buffer, about, moved };
 }
-// The file with other numbers for how much of the cups' press shows, everything else as it is. parts: [{ mesh, primitive (numbers in the file), idx: its vertices that move, paint: a number per vertex }]
+// The file with other numbers for what is painted to move less (steady.js), everything else as it is. parts: [{ mesh, primitive (numbers in the file), idx: its vertices that move, paint: a number per vertex }]
 export function painted(buffer, parts) {
   const out = buffer.slice(0), { json, bin } = readGlb(out);
   for (const { mesh, primitive = 0, idx, paint } of parts) {

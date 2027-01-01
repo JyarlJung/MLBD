@@ -5,7 +5,7 @@
 // frame when it is reached. The networks run in a frame "mix" of the way from the chest to the lagged one: a softer jiggle.
 export class DelayLayer {
   constructor(cut = null) { // cut: { tel, v_tel } of the input filter: a jump of the body beyond both carries the lagged frame along
-    this.p = { on: false, hz: 2.5, zeta: 0.5, trav: 1, mix: 0.5, axes: [1, 0, 0], rotAxes: [0, 0, 0] };
+    this.p = { on: false, hz: 3.5, zeta: 0.5, trav: 1, mix: 0.5, axes: [1, 0, 0], rotAxes: [0, 0, 0] };
     this.cut = cut;
     this.alpha = 0; // display position between the last two steps
     this.reset();

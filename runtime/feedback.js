@@ -1,6 +1,6 @@
 // The page's vertices, made inside its own WebGL2 (transform feedback): the nodes' moves (nodes.js) go up as one small texture, positions
 // and normals land in the buffers the page's materials already read. Any shader keeps working, and nothing comes back.
-//   MOVE  position = rest + the mix of its nodes' moves, then out of what presses, vertex by vertex, + the cup's press
+//   MOVE  position = rest + the mix of its nodes' moves, then out of what presses, vertex by vertex
 //   TURN  normal: the turn of the one summed over the triangles around, applied to the file's own. Once, after everything else
 import { GLBufferAttribute, Matrix4 } from "three";
 import { rows } from "./contact.js";
@@ -10,8 +10,8 @@ const WIDE = 128, PW = 256, AW = 1024; // texels per row: nodes and forces, posi
 const LIMIT = [0.003, 400]; // m a vertex goes out of a collider at most; Pa at which it goes half of it
 const HEAD = "#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;precision highp usampler2D;\n";
 const MOVE = `${HEAD}layout(location=0) in vec3 rest;layout(location=1) in uvec2 list;layout(location=3) in vec3 m0;layout(location=4) in vec3 m1;layout(location=5) in vec3 m2;
-layout(location=6) in uvec4 joint;layout(location=7) in vec4 weight;layout(location=8) in vec4 dir;layout(location=9) in vec4 away;layout(location=10) in uvec4 by;layout(location=11) in vec4 part;layout(location=12) in vec2 arm;layout(location=13) in vec4 cup;layout(location=14) in vec4 cup1;
-uniform sampler2D nodes,bones,forces,mixes;uniform vec4 ball[${4 * MAX}];uniform int balls;uniform vec4 deep;out vec3 P;
+layout(location=6) in uvec4 joint;layout(location=7) in vec4 weight;layout(location=8) in vec4 dir;layout(location=9) in vec4 away;layout(location=10) in uvec4 by;layout(location=11) in vec4 part;layout(location=12) in vec2 arm;
+uniform sampler2D nodes,bones,forces,mixes;uniform vec4 ball[${4 * MAX}];uniform int balls;out vec3 P;
 vec4 at(sampler2D t,uint i){return texelFetch(t,ivec2(int(i)%${WIDE},int(i)/${WIDE}),0);}
 float dist(int j,vec3 p){vec4 a=ball[4*j],b=ball[4*j+1],c=ball[4*j+2];vec3 X=b.xyz,Y=vec3(b.w,c.xy),d=p-a.xyz,q=abs(vec3(dot(d,X),dot(d,Y),dot(d,cross(X,Y))))-vec3(c.zw,ball[4*j+3].x);
   return length(max(q,vec3(0)))+min(max(q.x,max(q.y,q.z)),0.)-a.w;}
@@ -27,8 +27,7 @@ void outside(){
   if(t>0.){vec3 d=t*dir.xyz,u=cross(b.xyz,c.xyz);P+=(u*d.x+cross(c.xyz,a.xyz)*d.y+cross(a.xyz,b.xyz)*d.z)/dot(a.xyz,u);}}
 void main(){P=rest;
   if(list.y!=0u){vec3 u=vec3(0);for(uint k=0u;k<list.y;k++){int e=int(list.x+k);vec4 t=texelFetch(mixes,ivec2(e%${AW},e/${AW}),0);u+=t.y*at(nodes,uint(t.x)).xyz+t.w*at(nodes,uint(t.z)).xyz;}P+=vec3(dot(m0,u),dot(m1,u),dot(m2,u));} // two nodes and their weights per texel
-  outside();
-  P+=(deep.y+cup.w*(deep.x-deep.y))*cup.xyz+(deep.w+cup1.w*(deep.z-deep.w))*cup1.xyz;} // of the bra worn and the one before: mm deep on the left, on the right`;
+  outside();}`;
 const TURN = `${HEAD}layout(location=0) in vec3 own;layout(location=1) in vec3 a;layout(location=2) in uvec2 list;
 uniform sampler2D pos;uniform usampler2D ring;out vec3 N;
 vec3 at(uint v){int i=int(v);return texelFetch(pos,ivec2(i%${PW},i/${PW}),0).xyz;}
@@ -51,14 +50,14 @@ export class Feedback {
   // space()), out (pushes(), or null); joints, weights (4 per vertex) }]; bones: [{ bone, inverse }] the joints count in
   constructor(renderer, nodes, contact, parts, bones) {
     const gl = (this.gl = renderer.getContext()), N = nodes.U.length / 3;
-    Object.assign(this, { renderer, nodes, contact, bones, press: null, has: [{}, {}], T: new Matrix4(), rows: Math.ceil(N / WIDE), high: Math.ceil((contact?.n ?? 1) / WIDE), own: { Buffer: [], Texture: [], VertexArray: [], TransformFeedback: [], Program: [] } });
+    Object.assign(this, { renderer, nodes, contact, bones, T: new Matrix4(), rows: Math.ceil(N / WIDE), high: Math.ceil((contact?.n ?? 1) / WIDE), own: { Buffer: [], Texture: [], VertexArray: [], TransformFeedback: [], Program: [] } });
     this.reset();
     (this.move = this.program(MOVE, "P")), (this.turn = this.program(TURN, "N"));
     (this.D = new Float32Array(4 * WIDE * this.rows)), (this.F = new Float32Array(WIDE * this.high)), (this.W = new Float32Array(12 * bones.length));
     (this.nodeTex = this.texture(WIDE, this.rows, gl.RGBA32F)), (this.forceTex = this.texture(WIDE, this.high, gl.R32F)), (this.boneTex = this.texture(3, bones.length || 1, gl.RGBA32F));
     this.parts = parts.map(p => this.part(p));
     const at = (p, ...names) => Object.fromEntries(names.map(k => [k, gl.getUniformLocation(p, k)]));
-    (this.at = at(this.move, "nodes", "bones", "forces", "mixes", "ball", "balls", "deep")), (this.to = at(this.turn, "pos", "ring"));
+    (this.at = at(this.move, "nodes", "bones", "forces", "mixes", "ball", "balls")), (this.to = at(this.turn, "pos", "ring"));
     renderer.resetState();
   }
 
@@ -69,46 +68,29 @@ export class Feedback {
     const pos = this.buffer(new Float32Array(3 * PW * high), gl.DYNAMIC_COPY), nrm = this.buffer(own, gl.DYNAMIC_COPY); // filled up to whole rows: all of it is copied into the texture
     gl.bindBuffer(gl.ARRAY_BUFFER, pos), gl.bufferSubData(gl.ARRAY_BUFFER, 0, rest);
     const f = (l, b, s = 3, stride = 0, o = 0) => (gl.bindBuffer(gl.ARRAY_BUFFER, b), gl.enableVertexAttribArray(l), gl.vertexAttribPointer(l, s, gl.FLOAT, false, stride, o)), u = (l, b, s, t) => (gl.bindBuffer(gl.ARRAY_BUFFER, b), gl.enableVertexAttribArray(l), gl.vertexAttribIPointer(l, s, t, 0, 0));
-    const cup = [0, 1].map(() => this.buffer(new Float32Array(4 * n), gl.DYNAMIC_DRAW)), v1 = this.make("VertexArray"), v2 = this.make("VertexArray"), m = this.buffer(spread(Float32Array, 9, M)), row = this.buffer(spread(Float32Array, 10, out?.row));
+    const v1 = this.make("VertexArray"), v2 = this.make("VertexArray"), m = this.buffer(spread(Float32Array, 9, M)), row = this.buffer(spread(Float32Array, 10, out?.row));
     gl.bindVertexArray(v1), f(0, this.buffer(rest)), u(1, this.buffer(mix.list), 2, gl.UNSIGNED_INT);
     for (const k of [0, 1, 2]) f(3 + k, m, 3, 36, 12 * k);
     u(6, this.buffer(joints), 4, gl.UNSIGNED_SHORT), f(7, this.buffer(weights), 4), f(8, row, 4, 40, 0), f(9, row, 4, 40, 16), f(12, row, 2, 40, 32);
-    u(10, this.buffer(spread(Uint16Array, 4, out?.by)), 4, gl.UNSIGNED_SHORT), f(11, this.buffer(spread(Float32Array, 4, out?.part)), 4), cup.forEach((b, k) => f(13 + k, b, 4));
+    u(10, this.buffer(spread(Uint16Array, 4, out?.by)), 4, gl.UNSIGNED_SHORT), f(11, this.buffer(spread(Float32Array, 4, out?.part)), 4);
     gl.bindVertexArray(v2), f(0, this.buffer(own)), f(1, this.buffer(a)), u(2, this.buffer(list), 2, gl.UNSIGNED_INT), gl.bindVertexArray(null), gl.bindBuffer(gl.ARRAY_BUFFER, null);
     const was = NAMES.map(k => g.attributes[k]);
     g.boundingSphere ?? g.computeBoundingSphere(); // three.js cannot from what follows
     g.setAttribute("position", new Live(gl, pos, rest)), g.setAttribute("normal", new Live(gl, nrm, own));
-    return { g, was, n, high, v1, v2, cup, pos, nrm, f1: this.feed(pos), f2: this.feed(nrm), tex: this.texture(PW, high, gl.RGB32F), mix: this.texture(AW, mix.lines, gl.RGBA32F, [gl.RGBA, gl.FLOAT, mix.data]), ring: this.texture(AW, lines, gl.RGBA32UI, [gl.RGBA_INTEGER, gl.UNSIGNED_INT, all]) };
+    return { g, was, n, high, v1, v2, pos, nrm, f1: this.feed(pos), f2: this.feed(nrm), tex: this.texture(PW, high, gl.RGB32F), mix: this.texture(AW, mix.lines, gl.RGBA32F, [gl.RGBA, gl.FLOAT, mix.data]), ring: this.texture(AW, lines, gl.RGBA32UI, [gl.RGBA_INTEGER, gl.UNSIGNED_INT, all]) };
   }
 
-  // The cups' press now (cuppress.js amounts()): a field goes up when the bra changes and while it is being solved -> deep
-  pressed(list) {
-    const { gl, has } = this, deep = [0, 0, 0, 0], free = [0, 1].filter(k => !list.some(l => l.f === has[k].f));
-    for (const { f, deep: [l, r] } of list) {
-      let k = has.findIndex(s => s.f === f);
-      if (k < 0) k = free.shift();
-      if (has[k].f !== f || has[k].parts !== f.parts) {
-        has[k] = { f, parts: f.parts };
-        this.press.parts.forEach(({ ids, left }, i) => { const D = f.parts[i], F = new Float32Array(4 * this.parts[i].n); ids.forEach((v, e) => { for (let c = 0; c < 3; c++) F[4 * v + c] = D[3 * e + c]; F[4 * v + 3] = left[e]; }), gl.bindBuffer(gl.ARRAY_BUFFER, this.parts[i].cup[k]), gl.bufferSubData(gl.ARRAY_BUFFER, 0, F); });
-      }
-      (deep[2 * k] += l), (deep[2 * k + 1] += r); // both bras may have one
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    return deep;
-  }
-
-  // U: the nodes' moves of this frame (Nodes.shape()); dt: since the last one, for the cups. Without U: the meshes as they are in the file
-  write(U, dt = 0) {
+  // U: the nodes' moves of this frame (Nodes.shape()). Without U: the meshes as they are in the file
+  write(U) {
     const { gl, at, to, D, F, contact } = this, balls = U && contact?.pressed ? contact.balls : { n: 0 }, put = (unit, tex, w, h, format, data) => (gl.activeTexture(gl.TEXTURE0 + unit), gl.bindTexture(gl.TEXTURE_2D, tex), data !== undefined && gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, format, gl.FLOAT, data));
     const run = (vao, feed, n) => (gl.bindVertexArray(vao), gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, feed), gl.beginTransformFeedback(gl.POINTS), gl.drawArrays(gl.POINTS, 0, n), gl.endTransformFeedback(), gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null));
     if (U) for (let i = 0, o = 0; o < U.length; i += 4, o += 3) (D[i] = U[o]), (D[i + 1] = U[o + 1]), (D[i + 2] = U[o + 2]); else D.fill(0);
     this.reset();
-    const deep = U && this.press ? this.pressed(this.press.amounts(dt)) : [0, 0, 0, 0];
     put(0, this.nodeTex, WIDE, this.rows, gl.RGBA, D);
     if (balls.n) rows(this.W, this.bones, contact.toCup, this.T), F.set(contact.force), put(1, this.boneTex, 3, this.bones.length, gl.RGBA, this.W), put(2, this.forceTex, WIDE, this.high, gl.RED, F);
     else put(1, this.boneTex), put(2, this.forceTex);
     gl.enable(gl.RASTERIZER_DISCARD), gl.useProgram(this.move);
-    gl.uniform1i(at.nodes, 0), gl.uniform1i(at.bones, 1), gl.uniform1i(at.forces, 2), gl.uniform1i(at.mixes, 3), gl.uniform4fv(at.deep, deep), gl.uniform1i(at.balls, balls.n), balls.n && gl.uniform4fv(at.ball, balls.data);
+    gl.uniform1i(at.nodes, 0), gl.uniform1i(at.bones, 1), gl.uniform1i(at.forces, 2), gl.uniform1i(at.mixes, 3), gl.uniform1i(at.balls, balls.n), balls.n && gl.uniform4fv(at.ball, balls.data);
     for (const p of this.parts) put(3, p.mix), run(p.v1, p.f1, p.n);
     gl.useProgram(this.turn), gl.uniform1i(to.pos, 0), gl.uniform1i(to.ring, 1);
     for (const p of this.parts) {

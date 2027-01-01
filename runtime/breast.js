@@ -18,7 +18,9 @@ const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], G = 9.81;
 const CHANGE = 0.2; // s: one bra lets go while the next takes hold
 
 // lift: % of a breast's weight; hold, press: kPa/m on what hangs below, stands above; shape: the cup's, of a model that takes any (shape.js)
-export const braSettings = () => ({ on: true, lift: 40, hold: 10, press: 10, shape: null });
+const HOLD = { hold: 5, press: 5 };
+export const braSettings = () => ({ on: true, lift: 40, ...HOLD, shape: null });
+export const usualBra = pkg => ({ ...pkg.man.bra.worn, ...HOLD }); // what the pages put on: the lift the model stands in, held more loosely than the bra it was tuned with (worn), which the contact keeps
 
 export class Breast {
   // turn { A, b, Ai }: the bake's; bra: settings (braSettings), read every step; made: the character's own nodes (nodes.js), if any
@@ -35,13 +37,18 @@ export class Breast {
     this.scale = 1 / Math.cbrt(new Matrix4().set(...Ai[0], 0, ...Ai[1], 0, ...Ai[2], 0, 0, 0, 0, 1).determinant());
     (this.watched = false), (this.seen = null); // watched: keep what the network of the last step took (x) and gave, layer by layer (y)
     this.B = new Float64Array(MAX * STRIDE);
-    this.colliders = () => {}; // called once per frame: add()s what the host moves
+    this.own = () => {}; // called once per frame with the pose: add()s the character's own arms (arms: how many). At rest the breasts already give way to them
+    this.colliders = () => {}; // called once per frame, after it: add()s what the host moves
+    // gain: the inertia's scale (> 1 is past the training). slow: the breasts' own time, slower than the body's (the trained step h
+    // is made every h / slow s of the body, each seeing the body's true accelerations). speed: the body's time per update's dt
+    // (the playback rate, when the motion itself is to be slower; 1: dt is the body's own time, a slowed replay of the same motion)
+    Object.assign(this, { gain: 1, slow: 1, speed: 1 });
     this.reset();
   }
 
   reset() { // the next update starts from the shape at rest in its pose
     const n = this.pkg.man.n_q;
-    (this.q = new Float64Array(n)), (this.qm = new Float64Array(n)), (this.hist = []), (this.left = 0), (this.last = null), (this.n = 0), (this.settled = false), (this.alpha = 0);
+    (this.q = new Float64Array(n)), (this.qm = new Float64Array(n)), (this.hist = []), (this.left = 0), (this.last = null), (this.n = this.arms = 0), (this.settled = false), (this.alpha = 0);
     (this.worn = this.wear()), (this.old = null);
     this.lag.reset(), this.filter.reset();
   }
@@ -49,16 +56,17 @@ export class Breast {
   // The chest's pose: R 3x3 rows (columns = up, front, left in the world), p. turns: the clavicles' rotations off the mesh's rest
   // in the chest frame [left, right]; the rest counts as standing. toCup: the world -> the cup frame, for the contact
   update(dt, pose) {
-    const { h, contact } = this;
-    (this.n = 0), contact?.frame(null, this.B, 0);
-    if (!this.settled) this.rest(pose);
-    const from = this.last ?? pose, span = Math.min(dt, 0.1);
-    this.colliders(), contact?.frame(pose.toCup, this.B, this.n);
-    let t = Math.max(h - this.left, 0); // until the next step
-    for (; t <= span + 1e-6; t += h) this.step(between(from, pose, span ? t / span : 1));
-    this.left = Math.max(h - (t - span), 0);
-    (this.last = pose), (this.alpha = this.left / h);
-    this.page?.write(this.nodes.shape(this.shown, contact), dt); // the state between the last two steps
+    const { contact } = this, b = this.h / this.slow; // b: s of the body from one step to the next
+    (this.n = this.arms = 0), contact?.frame(null, this.B, 0);
+    this.own(pose), (this.arms = this.n);
+    if (!this.settled) contact?.frame(pose.toCup, this.B, this.n, this.arms), this.rest(pose), contact?.frame(null, this.B, 0);
+    const from = this.last ?? pose, span = Math.min(dt / this.speed, 0.1);
+    this.colliders(), contact?.frame(pose.toCup, this.B, this.n, this.arms);
+    let t = Math.max(b - Math.min(this.left, b), 0); // until the next step (left: since the last one)
+    for (; t <= span + 1e-6; t += b) this.step(between(from, pose, span ? t / span : 1), b);
+    this.left = Math.max(b - (t - span), 0);
+    (this.last = pose), (this.alpha = this.left / b);
+    this.page?.write(this.nodes.shape(this.shown, contact)); // the state between the last two steps
   }
 
   rest(pose) {
@@ -69,6 +77,14 @@ export class Breast {
       d = Math.max(...q.map((v, k) => Math.abs(this.q[k] - v)));
     }
     this.settled = true;
+  }
+
+  standing(w) { // the state that hangs still in an upright chest in the bra w (wear()), off the mesh's own. What moves now is not touched
+    const n = this.q.length, R = [[0, 0, 1], [1, 0, 0], [0, 1, 0]], p = [0, 0, 0]; // up is up
+    const b = Object.assign(Object.create(this), { worn: w, old: null, fade: () => 1, q: new Float64Array(n), qm: new Float64Array(n), hist: [], contact: null, watched: false }), cur = { ...b.inputs({ R, p }), R, p, span: b.h };
+    for (let i = 0, d = 1; i < 120 && d > 3e-4; i++) { const was = b.q.slice(); b.advance(cur); if (i > 5) d = Math.max(...was.map((v, k) => Math.abs(b.q[k] - v))); }
+    if (w.bra) w.bra.q = null; // it kept its last call's
+    return b.q.map((v, i) => v - this.pkg.a.q_off[i]);
   }
 
   // What the step takes from a pose: f the network's inputs of both breasts, each as the left one sees them; g gravity in the
@@ -84,15 +100,15 @@ export class Breast {
     };
   }
 
-  step(pose) {
-    const { h } = this, w = this.lag.step(pose, h), o = this.filter.step(w.R, w.p, h);
-    this.advance({ ...this.inputs(pose), R: o.R, p: o.p, span: h });
+  step(pose, b = this.h) { // b: s of the body since the last step
+    const w = this.lag.step(pose, b), o = this.filter.step(w.R, w.p, b);
+    this.advance({ ...this.inputs(pose), R: o.R, p: o.p, span: b });
   }
 
   advance(cur) { // one step with the filtered pose cur
     const { h, q, qm, hist, pkg: { a, man } } = this;
     if (hist.length === 2) {
-      const [Fm, F0] = hist, m = motion(cur, F0, Fm, h, { g0: man.g0 });
+      const [Fm, F0] = hist, m = motion(cur, F0, Fm, h, { g0: man.g0, gain: this.gain });
       const lin = this.hold(linear(this.prior, q, qm, m, this.support(cur.pull)));
       this.contact?.step(lin);
       const dn = this.net.run([...q, ...qm, ...lin, ...m.kin, ...cur.f, ...F0.f, ...Fm.f]), r = a.q_range, n = q.length;

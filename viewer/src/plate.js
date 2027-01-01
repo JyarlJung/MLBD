@@ -2,7 +2,7 @@
 import { BoxGeometry, Mesh, Vector3 } from "three";
 import { GLASS } from "../../runtime/touch.js";
 
-const SIZE = [0.13, 0.006, 0.24]; // m: height, thickness, width
+const SIZE = [0.13, 0.012, 0.24]; // m: height, thickness, width. In a run the skin stands up to 9 mm in it for a moment at the first depth: thinner, it shows through
 const DEEPEST = 30, FIRST = 10; // mm on the usual size: deeper, the skin comes through; what it starts with
 
 export class Plate {

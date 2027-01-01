@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { check, language, mm, radios, slider } from "../page/ui.js";
-import { Breast, braSettings } from "../runtime/breast.js";
+import { Breast, braSettings, usualBra } from "../runtime/breast.js";
 import { BLEND, links, placement, upright } from "../runtime/carrier.js";
 import { readCharacter } from "../runtime/character.js";
 import { space } from "../runtime/contact.js";
@@ -166,7 +166,7 @@ function openFit(buffer, name) {
 function openPackage(buffer, name, model = null) { // model: of MODELS, or a file's name
   const pkg = readPackage(buffer);
   stop();
-  (S.file = name), (S.model = model), (S.pkg = pkg), (S.baker = new Baker(pkg)), Object.assign(S.bra, pkg.man.bra.worn);
+  (S.file = name), (S.model = model), (S.pkg = pkg), (S.baker = new Baker(pkg)), Object.assign(S.bra, usualBra(pkg));
   $("pkgNote").textContent = "", info(buffer.byteLength);
   const o = S.baker.outline, few = [];
   for (let i = 0; i < o.length; i++) few.push(o[i]);
@@ -179,7 +179,7 @@ function info(bytes = S.bytes) {
   S.bytes = bytes;
   if (!S.pkg) return;
   const { man } = S.pkg, rows = [["pkgModel", man.name], ["pkgSize", `${(bytes / 1e6).toFixed(1)} MB`], ["pkgKeys", t("pkgKeysOf", man.modes)], ["pkgLicense", man.license]];
-  ["foot_code", "foot_weights"].forEach(k => ($(k).textContent = man.license === "private" ? (k === "foot_code" ? t("foot_private") : "") : t(k)));
+  ["foot_code", "foot_weights"].forEach(k => ($(k).textContent = man.license === "private" ? (k === "foot_code" ? t("foot_private") : "") : t(k, man.license)));
   $("pkgInfo").replaceChildren(...rows.flatMap(([k, v]) => [Object.assign(document.createElement("dt"), { textContent: t(k) }), Object.assign(document.createElement("dd"), { textContent: v })]));
 }
 

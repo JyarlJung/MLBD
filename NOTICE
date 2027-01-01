@@ -1,6 +1,13 @@
 MLBD: ML Breast Dynamics
 Copyright 2026 JyarlJung
 
-The code is licensed under the Apache License, Version 2.0 (LICENSE).
-The files in weights/ and models/ are not covered by it: CC BY-NC 4.0 (weights/LICENSE, models/LICENSE).
+The code, the model weights (weights/) and the torso meshes (models/) are licensed under the Apache License,
+Version 2.0 (LICENSE). A character baked with MLBD holds shape keys of the model: that part of the file is under
+the same license.
+
+The model was trained on simulations driven by synthetic motion and by motion from the 100STYLE dataset (Ian Mason,
+Sebastian Starke, Taku Komura; CC BY 4.0, https://creativecommons.org/licenses/by/4.0/;
+https://ianxmason.github.io/100style/), of which parts were chosen, retargeted and partly changed in speed.
+No 100STYLE data is included.
+
 vendor/three is three.js, MIT License (vendor/three/LICENSE).

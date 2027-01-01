@@ -33,7 +33,7 @@ export class CupView {
     });
   }
 
-  // How much of the press shows instead, as it is painted (cuppress.js parts: ids, fade, new ones after every change)
+  // What is painted to move less instead (steady.js parts: ids, fade, new ones after every change)
   show(parts) {
     parts.forEach(({ ids, fade }, i) => {
       const { mesh, color } = this.list[i];

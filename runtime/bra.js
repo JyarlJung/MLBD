@@ -50,10 +50,4 @@ export class HoldBra {
     for (const { rows, from, to, toState, f: s } of this.blocks) { for (let i = 0; i < rows.length; i++) s[i] = f[rows[i]]; const b = toState.run(s); for (let k = from; k < to; k++) Q[k] -= b[k - from]; }
     return Q;
   }
-
-  get held() { // N it held up in its last step, left and right
-    const F = [0, 0];
-    for (let i = 0; i < this.c; i++) F[i < this.left ? 0 : 1] -= this.f[3 * i];
-    return F.map(v => Math.max(v, 0));
-  }
 }
